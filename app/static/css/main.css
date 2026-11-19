@@ -460,6 +460,18 @@ a:hover { color: var(--brand-primary-hover); }
   padding: 1rem;
   border-radius: var(--radius);
   background: #f0f0f5;
+  transition: background-color var(--transition), outline var(--transition);
+}
+.kanban-column.drag-over {
+  background: #e0e7ff;
+  outline: 2px dashed #6366f1;
+}
+.kanban-task[draggable="true"] {
+  cursor: grab;
+}
+.kanban-task.dragging {
+  opacity: 0.45;
+  cursor: grabbing;
 }
 .kanban-column-heading {
   display: flex;

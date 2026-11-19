@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+
+{% block title %}403 Forbidden — SprintIQ{% endblock %}
+{% block page_title %}Access Denied{% endblock %}
+
+{% block content %}
+<div class="row justify-content-center py-5">
+  <div class="col-12 col-md-8 col-lg-6 text-center">
+    <div class="card p-5 border-0 shadow-sm">
+      <div class="display-1 text-danger fw-bold mb-3">403</div>
+      <h1 class="h3 fw-bold mb-2">Access Denied</h1>
+      <p class="text-secondary mb-4">{{ error_message|default(error.description|default("You do not have permission to access or modify this resource.")) }}</p>
+      <div class="d-flex justify-content-center gap-3">
+        <a href="{{ url_for('main.dashboard') }}" class="btn btn-primary px-4">
+          <i class="bi bi-house-door me-1"></i> Dashboard
+        </a>
+        <button onclick="window.history.back()" class="btn btn-outline-secondary px-4" type="button">
+          <i class="bi bi-arrow-left me-1"></i> Go Back
+        </button>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}

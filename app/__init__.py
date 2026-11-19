@@ -1,4 +1,4 @@
-from flask import Flask, jsonify, request
+from flask import Flask, jsonify, render_template, request
 from flask_login import LoginManager
 from flask_sqlalchemy import SQLAlchemy
 from flask_wtf.csrf import CSRFError, CSRFProtect
@@ -165,7 +165,11 @@ def create_app(test_config=None):
                     }
                 }
             ), error.code
-        return error
+        template_name = f"errors/{error.code}.html"
+        try:
+            return render_template(template_name, error=error), error.code
+        except Exception:
+            return render_template("errors/error.html", error=error), error.code
 
     @app.errorhandler(CSRFError)
     def handle_csrf_error(error):
@@ -178,7 +182,14 @@ def create_app(test_config=None):
                     }
                 }
             ), 400
-        return error
+        return (
+            render_template(
+                "errors/400.html",
+                error=error,
+                error_message="A valid CSRF token is required.",
+            ),
+            400,
+        )
 
     @app.errorhandler(Exception)
     def handle_unexpected_error(error):
@@ -192,7 +203,10 @@ def create_app(test_config=None):
                     }
                 }
             ), 500
-        raise error
+        app.logger.exception("Unhandled application error")
+        if app.config.get("TESTING") or app.config.get("DEBUG"):
+            raise error
+        return render_template("errors/500.html", error=error), 500
 
     with app.app_context():
         if db.engine.dialect.name == "sqlite":

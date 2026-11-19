@@ -52,17 +52,21 @@
 
 <div id="kanban-view" class="kanban-board">
   {% for status, label in statuses %}
-    <section class="kanban-column">
+    <section class="kanban-column" data-status="{{ status }}">
       <div class="kanban-column-heading">
         <h2>{{ label }}</h2>
         <span class="badge text-bg-light" id="count-{{ status }}">{{ tasks|selectattr('status', 'equalto', status)|list|length }}</span>
       </div>
       {% for task in tasks if task.status == status %}
         <article class="card kanban-task p-3"
+                 id="task-card-{{ task.id }}"
+                 data-task-id="{{ task.id }}"
+                 data-status="{{ task.status }}"
                  data-title="{{ task.title | lower }}"
                  data-desc="{{ (task.description or '') | lower }}"
                  data-priority="{{ task.priority }}"
-                 data-assignee="{{ task.assignments | map(attribute='team_member.name') | join(' ') | lower }}">
+                 data-assignee="{{ task.assignments | map(attribute='team_member.name') | join(' ') | lower }}"
+                 {% if can_change_status(task) %}draggable="true" data-can-drag="true"{% endif %}>
           <div class="d-flex justify-content-between gap-2">
             <span class="badge priority-{{ task.priority }}">{{ task.priority|title }}</span>
             <span class="small text-muted">{{ task.estimated_hours }}h</span>
@@ -255,6 +259,121 @@
 
   if (searchEl) searchEl.addEventListener('input', applyFilters);
   if (priorityEl) priorityEl.addEventListener('change', applyFilters);
+
+  // ── Drag and Drop with Optimistic Move and Rollback ──
+  const columns = document.querySelectorAll('.kanban-column');
+  let draggedCard = null;
+  let sourceColumn = null;
+  let sourceIndex = 0;
+  const csrfToken = "{{ csrf_token() }}";
+
+  function initDragAndDrop() {
+    document.querySelectorAll('.kanban-task[data-can-drag="true"]').forEach(card => {
+      card.addEventListener('dragstart', (e) => {
+        draggedCard = card;
+        sourceColumn = card.parentElement;
+        sourceIndex = Array.from(sourceColumn.querySelectorAll('.kanban-task')).indexOf(card);
+        card.classList.add('dragging');
+        e.dataTransfer.effectAllowed = 'move';
+        e.dataTransfer.setData('text/plain', card.dataset.taskId);
+      });
+
+      card.addEventListener('dragend', () => {
+        card.classList.remove('dragging');
+        columns.forEach(col => col.classList.remove('drag-over'));
+      });
+    });
+
+    columns.forEach(column => {
+      column.addEventListener('dragover', (e) => {
+        e.preventDefault();
+        e.dataTransfer.dropEffect = 'move';
+        column.classList.add('drag-over');
+      });
+
+      column.addEventListener('dragleave', (e) => {
+        if (!column.contains(e.relatedTarget)) {
+          column.classList.remove('drag-over');
+        }
+      });
+
+      column.addEventListener('drop', async (e) => {
+        e.preventDefault();
+        column.classList.remove('drag-over');
+        if (!draggedCard) return;
+
+        const targetStatus = column.dataset.status;
+        const originalStatus = draggedCard.dataset.status;
+        if (!targetStatus || targetStatus === originalStatus) return;
+
+        const taskId = draggedCard.dataset.taskId;
+        const oldSource = sourceColumn;
+        const oldIndex = sourceIndex;
+
+        // Optimistic Move
+        const emptyMsg = column.querySelector('.kanban-empty');
+        if (emptyMsg) emptyMsg.remove();
+        column.appendChild(draggedCard);
+        draggedCard.dataset.status = targetStatus;
+
+        // Update badge counts and internal form select
+        updateColumnCounts();
+        const select = draggedCard.querySelector('select[name="status"]');
+        if (select) select.value = targetStatus;
+
+        try {
+          const bodyData = new URLSearchParams();
+          bodyData.append('csrf_token', csrfToken);
+          bodyData.append('status', targetStatus);
+
+          const response = await fetch(`/management/tasks/${taskId}/status`, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/x-www-form-urlencoded',
+              'X-Requested-With': 'XMLHttpRequest'
+            },
+            body: bodyData
+          });
+
+          if (!response.ok && response.status !== 302) {
+            throw new Error(`HTTP ${response.status}`);
+          }
+        } catch (err) {
+          // Rollback on failure
+          const siblingCards = oldSource.querySelectorAll('.kanban-task');
+          if (oldIndex < siblingCards.length) {
+            oldSource.insertBefore(draggedCard, siblingCards[oldIndex]);
+          } else {
+            oldSource.appendChild(draggedCard);
+          }
+          draggedCard.dataset.status = originalStatus;
+          if (select) select.value = originalStatus;
+          updateColumnCounts();
+          alert('Could not update task status on the server. Change has been rolled back.');
+        }
+      });
+    });
+  }
+
+  function updateColumnCounts() {
+    columns.forEach(col => {
+      const status = col.dataset.status;
+      const count = col.querySelectorAll('.kanban-task').length;
+      const badge = col.querySelector(`#count-${status}`);
+      if (badge) badge.textContent = count;
+      let emptyMsg = col.querySelector('.kanban-empty');
+      if (count === 0 && !emptyMsg) {
+        emptyMsg = document.createElement('div');
+        emptyMsg.className = 'kanban-empty';
+        emptyMsg.textContent = `No ${status.replace('_', ' ')} tasks.`;
+        col.appendChild(emptyMsg);
+      } else if (count > 0 && emptyMsg) {
+        emptyMsg.remove();
+      }
+    });
+  }
+
+  initDragAndDrop();
 })();
 </script>
 {% endblock %}

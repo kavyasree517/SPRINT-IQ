@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+
+{% block title %}500 Internal Server Error — SprintIQ{% endblock %}
+{% block page_title %}Server Error{% endblock %}
+
+{% block content %}
+<div class="row justify-content-center py-5">
+  <div class="col-12 col-md-8 col-lg-6 text-center">
+    <div class="card p-5 border-0 shadow-sm">
+      <div class="display-1 text-danger fw-bold mb-3">500</div>
+      <h1 class="h3 fw-bold mb-2">Internal Server Error</h1>
+      <p class="text-secondary mb-4">{{ error_message|default("An unexpected internal error occurred. Our engineering team has been notified.") }}</p>
+      <div class="d-flex justify-content-center gap-3">
+        <a href="{{ url_for('main.dashboard') }}" class="btn btn-primary px-4">
+          <i class="bi bi-house-door me-1"></i> Dashboard
+        </a>
+        <button onclick="window.location.reload()" class="btn btn-outline-secondary px-4" type="button">
+          <i class="bi bi-arrow-clockwise me-1"></i> Reload Page
+        </button>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}

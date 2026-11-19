@@ -5,6 +5,7 @@ from flask import (
     abort,
     current_app,
     flash,
+    jsonify,
     redirect,
     render_template,
     request,
@@ -12,6 +13,7 @@ from flask import (
 )
 from flask_login import current_user, login_required
 from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import joinedload
 
 from .. import db
 from ..models import (
@@ -474,9 +476,16 @@ def delete_team_member(member_id):
 @management_bp.route("/tasks")
 @login_required
 def tasks():
-    task_list = Task.query.join(Sprint).join(Project).order_by(
-        Project.name, Sprint.start_date, Task.id
-    ).all()
+    task_list = (
+        Task.query.join(Sprint)
+        .join(Project)
+        .options(
+            joinedload(Task.sprint).joinedload(Sprint.project),
+            joinedload(Task.assignments).joinedload(TaskAssignment.team_member),
+        )
+        .order_by(Project.name, Sprint.start_date, Task.id)
+        .all()
+    )
     return render_template(
         "management/kanban.html",
         tasks=task_list,
@@ -829,6 +838,8 @@ def update_task_status(task_id):
 
     task.status = status
     db.session.commit()
+    if request.headers.get("X-Requested-With") == "XMLHttpRequest":
+        return jsonify({"status": "success", "task_id": task.id, "new_status": status})
     flash("Task status updated.", "success")
     return redirect(url_for("management.tasks"))
 

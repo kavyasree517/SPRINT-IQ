@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+
+{% block title %}400 Bad Request — SprintIQ{% endblock %}
+{% block page_title %}Bad Request{% endblock %}
+
+{% block content %}
+<div class="row justify-content-center py-5">
+  <div class="col-12 col-md-8 col-lg-6 text-center">
+    <div class="card p-5 border-0 shadow-sm">
+      <div class="display-1 text-warning fw-bold mb-3">400</div>
+      <h1 class="h3 fw-bold mb-2">Bad Request</h1>
+      <p class="text-secondary mb-4">{{ error_message|default(error.description|default("The request could not be processed due to invalid parameters or missing tokens.")) }}</p>
+      <div class="d-flex justify-content-center gap-3">
+        <a href="{{ url_for('main.dashboard') }}" class="btn btn-primary px-4">
+          <i class="bi bi-house-door me-1"></i> Dashboard
+        </a>
+        <button onclick="window.history.back()" class="btn btn-outline-secondary px-4" type="button">
+          <i class="bi bi-arrow-left me-1"></i> Go Back
+        </button>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}

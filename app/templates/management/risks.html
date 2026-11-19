@@ -130,7 +130,33 @@
           </div>
           <div class="risk-explanation">
             <p class="mb-2"><strong>Reason:</strong> {{ alert.reason }}</p>
-            <p class="mb-0"><strong>Suggested action:</strong> {{ alert.action }}</p>
+            <p class="mb-2"><strong>Suggested action:</strong> {{ alert.action }}</p>
+            <div class="d-flex flex-wrap gap-2 mt-2">
+              {% if alert.task_id and alert.risk_type in ['unassigned_task', 'no_eligible_assignee', 'unsuitable_assignment', 'overdue_task', 'deadline_approaching'] %}
+                <a class="btn btn-sm btn-primary"
+                   href="{{ url_for('management.allocations', sprint_id=alert.sprint_id, task_id=alert.task_id) }}">
+                  <i class="bi bi-person-check me-1"></i>Allocate Task
+                </a>
+              {% endif %}
+              {% if alert.task_id and alert.risk_type in ['overdue_task', 'deadline_approaching'] %}
+                <a class="btn btn-sm btn-outline-secondary"
+                   href="{{ url_for('management.edit_task', task_id=alert.task_id) }}">
+                  <i class="bi bi-pencil me-1"></i>Edit Task
+                </a>
+              {% endif %}
+              {% if alert.risk_type == 'sprint_completion' %}
+                <a class="btn btn-sm btn-outline-warning"
+                   href="{{ url_for('management.allocations', sprint_id=alert.sprint_id) }}">
+                  <i class="bi bi-lightning-charge me-1"></i>Review Sprint Workload
+                </a>
+              {% endif %}
+              {% if alert.risk_type == 'overloaded_member' and alert.sprint_id %}
+                <a class="btn btn-sm btn-outline-danger"
+                   href="{{ url_for('management.allocations', sprint_id=alert.sprint_id) }}">
+                  <i class="bi bi-graph-down me-1"></i>Rebalance Workload
+                </a>
+              {% endif %}
+            </div>
           </div>
         </article>
       {% endfor %}
