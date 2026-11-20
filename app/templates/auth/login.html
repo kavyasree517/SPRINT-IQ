@@ -11,25 +11,63 @@
     <p>Sign in to continue to your sprint workspace.</p>
   </div>
 
-  <form method="post" novalidate>
+  <!-- Quick Demo Role Switcher -->
+  <div class="card bg-light border-0 mb-3 shadow-none">
+    <div class="card-body p-2 text-center">
+      <small class="text-muted d-block mb-2 fw-semibold">⚡ Quick Role Sign-In (Click to Auto-Fill):</small>
+      <div class="btn-group btn-group-sm w-100" role="group" aria-label="Demo Role Selectors">
+        <button type="button" class="btn btn-outline-primary" onclick="setDemoRole('administrator', 'admin@sprintiq.local', 'AdminPass123!')">
+          👑 Admin
+        </button>
+        <button type="button" class="btn btn-outline-primary" onclick="setDemoRole('project_manager', 'pm@sprintiq.local', 'PmPass123!')">
+          📋 PM
+        </button>
+        <button type="button" class="btn btn-outline-primary" onclick="setDemoRole('team_member', 'dev@sprintiq.local', 'DevPass123!')">
+          💻 Member
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <form method="post" novalidate id="login-form">
     {{ form.hidden_tag() }}
+
+    <!-- Role Selection Field -->
+    <div class="mb-3">
+      {{ form.role.label(class="form-label fw-bold text-primary") }}
+      {{ form.role(class="form-select border-primary", id="role-select") }}
+      <small class="text-muted">Choose your access role for this session.</small>
+      {% for error in form.role.errors %}<div class="invalid-feedback d-block">{{ error }}</div>{% endfor %}
+    </div>
+
     <div class="mb-3">
       {{ form.email.label(class="form-label") }}
-      {{ form.email(class="form-control", autocomplete="email", autofocus=true) }}
+      {{ form.email(class="form-control", autocomplete="email", autofocus=true, id="email-input") }}
       {% for error in form.email.errors %}<div class="invalid-feedback d-block">{{ error }}</div>{% endfor %}
     </div>
+
     <div class="mb-3">
       {{ form.password.label(class="form-label") }}
-      {{ form.password(class="form-control", autocomplete="current-password") }}
+      {{ form.password(class="form-control", autocomplete="current-password", id="password-input") }}
       {% for error in form.password.errors %}<div class="invalid-feedback d-block">{{ error }}</div>{% endfor %}
     </div>
+
     <div class="form-check mb-4">
       {{ form.remember_me(class="form-check-input") }}
       {{ form.remember_me.label(class="form-check-label") }}
     </div>
-    {{ form.submit(class="btn btn-primary w-100") }}
+
+    {{ form.submit(class="btn btn-primary w-100 py-2 fw-semibold") }}
   </form>
 
   <p class="auth-switch">New to SprintIQ? <a href="{{ url_for('auth.register') }}">Create an account</a></p>
 </section>
+
+<script>
+function setDemoRole(role, email, password) {
+  document.getElementById('role-select').value = role;
+  document.getElementById('email-input').value = email;
+  document.getElementById('password-input').value = password;
+}
+</script>
 {% endblock %}

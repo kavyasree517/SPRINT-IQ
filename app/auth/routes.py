@@ -23,6 +23,34 @@ def login():
                 AuditLog.log("login_blocked_inactive", "User", user.id, user=user, ip_address=get_client_ip())
                 return render_template('auth/login.html', form=form)
 
+            # Support selecting role directly during login
+            selected_role = getattr(form, "role", None) and form.role.data
+            if selected_role in ("administrator", "project_manager", "team_member") and user.role != selected_role:
+                if user.role == "administrator" and User.count_active_admins() <= 1:
+                    flash("Note: Kept Administrator role because this account is the last active Administrator.", "warning")
+                else:
+                    old_role = user.role
+                    user.role = selected_role
+                    if selected_role == "team_member" and not user.team_member:
+                        from ..models import TeamMember
+                        tm = TeamMember(
+                            user=user,
+                            name=user.username,
+                            email=user.email,
+                            skills="Python, Agile",
+                            available_hours=40.0,
+                            daily_capacity=8.0,
+                        )
+                        db.session.add(tm)
+                    AuditLog.log(
+                        "role_switched_at_login",
+                        "User",
+                        user.id,
+                        user=user,
+                        details=f"Switched role from {old_role} to {selected_role} via login selection",
+                        ip_address=get_client_ip(),
+                    )
+
             user.last_login_at = datetime.now(timezone.utc)
             db.session.commit()
 

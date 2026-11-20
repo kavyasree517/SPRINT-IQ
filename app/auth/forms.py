@@ -1,9 +1,20 @@
 from flask_wtf import FlaskForm
-from wtforms import StringField, PasswordField, BooleanField, SubmitField
-from wtforms.validators import DataRequired, Email, EqualTo, Length, ValidationError
+from wtforms import StringField, PasswordField, BooleanField, SubmitField, SelectField
+from wtforms.validators import DataRequired, Email, EqualTo, Length, ValidationError, Optional
 from ..models import User
 
 class LoginForm(FlaskForm):
+    role = SelectField(
+        'Select Role',
+        choices=[
+            ('', '-- Keep Existing Role / Auto-Detect --'),
+            ('administrator', '👑 Administrator (Full System Control)'),
+            ('project_manager', '📋 Project Manager (Projects, Sprints, Allocation)'),
+            ('team_member', '💻 Team Member (Tasks, Kanban, Personal Workload)'),
+        ],
+        default='',
+        validators=[Optional()],
+    )
     email = StringField('Email', filters=[lambda value: value.strip().lower() if value else value], validators=[DataRequired(), Email()])
     password = PasswordField('Password', validators=[DataRequired()])
     remember_me = BooleanField('Remember Me')
