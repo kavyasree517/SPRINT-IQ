@@ -23,6 +23,10 @@ class User(UserMixin, db.Model):
     role = db.Column(
         db.String(32), nullable=False, default="team_member", server_default="team_member"
     )
+    is_active = db.Column(
+        db.Boolean, nullable=False, default=True, server_default="1"
+    )
+    last_login_at = db.Column(db.DateTime(timezone=True), nullable=True)
     created_at = db.Column(
         db.DateTime(timezone=True),
         nullable=False,
@@ -38,6 +42,10 @@ class User(UserMixin, db.Model):
 
     def check_password(self, password):
         return check_password_hash(self.password_hash, password)
+
+    @classmethod
+    def count_active_admins(cls):
+        return cls.query.filter_by(role="administrator", is_active=True).count()
 
     def __repr__(self):
         return f"<User {self.username}>"
@@ -195,3 +203,48 @@ class AllocationRejection(db.Model):
 
     task = db.relationship("Task", back_populates="allocation_rejections")
     team_member = db.relationship("TeamMember", back_populates="allocation_rejections")
+
+
+class AuditLog(db.Model):
+    __tablename__ = "audit_logs"
+
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(
+        db.Integer, db.ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    user_username = db.Column(db.String(64), nullable=True)
+    action = db.Column(db.String(64), nullable=False, index=True)
+    entity_type = db.Column(db.String(64), nullable=False)
+    entity_id = db.Column(db.Integer, nullable=True)
+    project_id = db.Column(
+        db.Integer, db.ForeignKey("projects.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    details = db.Column(db.Text, nullable=True)
+    ip_address = db.Column(db.String(45), nullable=True)
+    created_at = db.Column(
+        db.DateTime(timezone=True), nullable=False, server_default=func.now(), index=True
+    )
+
+    user = db.relationship("User", foreign_keys=[user_id])
+    project = db.relationship("Project", foreign_keys=[project_id])
+
+    @classmethod
+    def log(cls, action, entity_type, entity_id=None, user=None, project_id=None, details=None, ip_address=None):
+        try:
+            user_id = user.id if user and hasattr(user, "id") and getattr(user, "is_authenticated", True) else None
+            username = user.username if user and hasattr(user, "username") else None
+            entry = cls(
+                user_id=user_id,
+                user_username=username,
+                action=action,
+                entity_type=entity_type,
+                entity_id=entity_id,
+                project_id=project_id,
+                details=details,
+                ip_address=ip_address,
+            )
+            db.session.add(entry)
+            db.session.commit()
+            return entry
+        except Exception:
+            return None

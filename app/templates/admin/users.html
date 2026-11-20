@@ -1,0 +1,147 @@
+{% extends "base.html" %}
+
+{% block title %}User Management — SprintIQ{% endblock %}
+{% block page_title %}User Management{% endblock %}
+
+{% block content %}
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-3 page-header mb-4">
+  <div>
+    <h1>User Administration</h1>
+    <p>Manage global user roles, account activation status, and access credentials.</p>
+  </div>
+  <a class="btn btn-primary" href="{{ url_for('admin.create_user') }}">
+    <i class="bi bi-person-plus-fill me-1"></i> New User
+  </a>
+</div>
+
+<!-- Filters -->
+<form method="get" class="card p-3 mb-4">
+  <div class="row g-2 align-items-end">
+    <div class="col-12 col-md-5">
+      <label class="form-label" for="user-search">Search</label>
+      <div class="input-group">
+        <span class="input-group-text bg-white"><i class="bi bi-search text-muted"></i></span>
+        <input type="text" id="user-search" name="q" value="{{ search }}" class="form-control" placeholder="Search by username or email…">
+      </div>
+    </div>
+    <div class="col-6 col-md-3">
+      <label class="form-label" for="role-filter">Role</label>
+      <select id="role-filter" name="role" class="form-select">
+        <option value="">All Roles</option>
+        <option value="administrator" {% if role_filter == 'administrator' %}selected{% endif %}>Administrator</option>
+        <option value="project_manager" {% if role_filter == 'project_manager' %}selected{% endif %}>Project Manager</option>
+        <option value="team_member" {% if role_filter == 'team_member' %}selected{% endif %}>Team Member</option>
+      </select>
+    </div>
+    <div class="col-6 col-md-2">
+      <label class="form-label" for="status-filter">Status</label>
+      <select id="status-filter" name="status" class="form-select">
+        <option value="">All Statuses</option>
+        <option value="active" {% if status_filter == 'active' %}selected{% endif %}>Active</option>
+        <option value="inactive" {% if status_filter == 'inactive' %}selected{% endif %}>Inactive</option>
+      </select>
+    </div>
+    <div class="col-12 col-md-2 d-flex gap-2">
+      <button class="btn btn-primary flex-grow-1" type="submit">Filter</button>
+      {% if search or role_filter or status_filter %}
+        <a class="btn btn-outline-secondary" href="{{ url_for('admin.users') }}">Clear</a>
+      {% endif %}
+    </div>
+  </div>
+</form>
+
+<!-- Users Table -->
+<div class="card">
+  <div class="table-responsive">
+    <table class="table table-hover align-middle mb-0">
+      <thead>
+        <tr>
+          <th>User</th>
+          <th>Global Role</th>
+          <th>Status</th>
+          <th>Linked Team Profile</th>
+          <th>Last Login</th>
+          <th>Created</th>
+          <th class="text-end">Actions</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for u in users %}
+          <tr>
+            <td>
+              <div class="d-flex align-items-center gap-2">
+                <div class="avatar-circle bg-light text-primary fw-bold" style="width:36px;height:36px;display:flex;align-items:center;justify-content:center;border-radius:50%;font-size:0.85rem;">
+                  {{ u.username[:2]|upper }}
+                </div>
+                <div>
+                  <strong>{{ u.username }}</strong>
+                  <div class="small text-muted">{{ u.email }}</div>
+                </div>
+              </div>
+            </td>
+            <td>
+              {% if u.role == 'administrator' %}
+                <span class="badge text-bg-danger"><i class="bi bi-shield-lock-fill me-1"></i>Administrator</span>
+              {% elif u.role == 'project_manager' %}
+                <span class="badge text-bg-primary"><i class="bi bi-kanban-fill me-1"></i>Project Manager</span>
+              {% else %}
+                <span class="badge text-bg-secondary"><i class="bi bi-person-fill me-1"></i>Team Member</span>
+              {% endif %}
+            </td>
+            <td>
+              {% if u.is_active %}
+                <span class="badge text-bg-success">Active</span>
+              {% else %}
+                <span class="badge text-bg-warning">Inactive</span>
+              {% endif %}
+            </td>
+            <td>
+              {% if u.team_member %}
+                <span class="small text-success"><i class="bi bi-check-circle-fill me-1"></i>{{ u.team_member.name }}</span>
+              {% else %}
+                <span class="small text-muted">—</span>
+              {% endif %}
+            </td>
+            <td class="small text-muted">
+              {{ u.last_login_at.strftime('%Y-%m-%d %H:%M') if u.last_login_at else 'Never' }}
+            </td>
+            <td class="small text-muted">
+              {{ u.created_at.strftime('%Y-%m-%d') if u.created_at else '—' }}
+            </td>
+            <td class="text-end">
+              <div class="d-flex justify-content-end gap-1">
+                <a class="btn btn-sm btn-outline-secondary" href="{{ url_for('admin.edit_user', user_id=u.id) }}" title="Edit User">
+                  <i class="bi bi-pencil"></i>
+                </a>
+                <a class="btn btn-sm btn-outline-warning" href="{{ url_for('admin.reset_password', user_id=u.id) }}" title="Reset Password">
+                  <i class="bi bi-key"></i>
+                </a>
+                <form method="post" action="{{ url_for('admin.toggle_user_active', user_id=u.id) }}" class="d-inline"
+                      onsubmit="return confirm('Are you sure you want to {{ 'deactivate' if u.is_active else 'activate' }} user {{ u.username }}?');">
+                  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                  {% if u.is_active %}
+                    <button class="btn btn-sm btn-outline-danger" type="submit" title="Deactivate Account"
+                            {% if u.role == 'administrator' and active_admin_count <= 1 %}disabled{% endif %}>
+                      <i class="bi bi-person-x"></i>
+                    </button>
+                  {% else %}
+                    <button class="btn btn-sm btn-outline-success" type="submit" title="Activate Account">
+                      <i class="bi bi-person-check"></i>
+                    </button>
+                  {% endif %}
+                </form>
+              </div>
+            </td>
+          </tr>
+        {% else %}
+          <tr>
+            <td colspan="7" class="text-center p-4 text-muted">
+              No users found matching your criteria.
+            </td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}

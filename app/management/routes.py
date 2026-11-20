@@ -16,9 +16,12 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import joinedload
 
 from .. import db
+from ..auth.rbac import can_view_project, can_manage_project, can_change_task_status, management_required, get_client_ip
 from ..models import (
     AllocationRejection,
+    AuditLog,
     Project,
+    ProjectMember,
     Sprint,
     Task,
     TaskAssignment,
@@ -50,21 +53,6 @@ TASK_STATUSES = (("todo", "To Do"), ("in_progress", "In Progress"), ("done", "Do
 PRIORITY_ORDER = ["critical", "high", "medium", "low"]
 
 
-def management_required(view):
-    @wraps(view)
-    @login_required
-    def wrapped(*args, **kwargs):
-        if current_user.role not in {"administrator", "project_manager"}:
-            abort(403)
-        return view(*args, **kwargs)
-
-    return wrapped
-
-
-def can_manage_project(project):
-    return current_user.role == "administrator" or (
-        current_user.role == "project_manager" and project.owner_id == current_user.id
-    )
 
 
 def get_project_or_404(project_id):
@@ -200,7 +188,8 @@ def allocation_redirect(task):
 @management_bp.route("/projects")
 @login_required
 def projects():
-    project_list = Project.query.order_by(Project.created_at.desc(), Project.name).all()
+    all_projects = Project.query.order_by(Project.created_at.desc(), Project.name).all()
+    project_list = [p for p in all_projects if can_view_project(p)]
     return render_template(
         "management/projects.html",
         projects=project_list,
@@ -212,9 +201,10 @@ def projects():
 @management_bp.route("/sprints")
 @login_required
 def sprints():
-    sprint_list = Sprint.query.join(Project).order_by(
+    all_sprints = Sprint.query.join(Project).order_by(
         Project.name, Sprint.start_date
     ).all()
+    sprint_list = [s for s in all_sprints if can_view_project(s.project)]
     return render_template("management/sprints.html", sprints=sprint_list)
 
 
@@ -235,7 +225,21 @@ def create_project():
                 status=form.status.data,
             )
             db.session.add(project)
+            db.session.flush()
+            if current_user.team_member:
+                db.session.add(
+                    ProjectMember(project=project, team_member=current_user.team_member)
+                )
             db.session.commit()
+            AuditLog.log(
+                action="project_created",
+                entity_type="Project",
+                entity_id=project.id,
+                user=current_user,
+                project_id=project.id,
+                details=f"Created project '{project.name}'",
+                ip_address=get_client_ip(),
+            )
             flash("Project created.", "success")
             return redirect(url_for("management.project_detail", project_id=project.id))
     return render_template(
@@ -250,11 +254,88 @@ def create_project():
 @login_required
 def project_detail(project_id):
     project = get_project_or_404(project_id)
+    if not can_view_project(project):
+        abort(403)
+    existing_ids = {m.team_member_id for m in project.memberships}
+    available_members = (
+        TeamMember.query.filter(~TeamMember.id.in_(existing_ids))
+        .order_by(TeamMember.name)
+        .all()
+        if existing_ids
+        else TeamMember.query.order_by(TeamMember.name).all()
+    )
     return render_template(
         "management/project_detail.html",
         project=project,
         can_manage=can_manage_project(project),
+        available_members=available_members,
     )
+
+
+@management_bp.route("/projects/<int:project_id>/members/add", methods=["POST"])
+@management_required
+def add_project_member(project_id):
+    project = get_project_or_404(project_id)
+    check_project_permission(project)
+    member_id = request.form.get("team_member_id", type=int)
+    if not member_id:
+        flash("Select a team member to add.", "warning")
+        return redirect(url_for("management.project_detail", project_id=project.id))
+    member = db.session.get(TeamMember, member_id)
+    if not member:
+        abort(404)
+    existing = ProjectMember.query.filter_by(
+        project_id=project.id, team_member_id=member.id
+    ).first()
+    if existing:
+        flash(f"{member.name} is already a member of this project.", "info")
+    else:
+        membership = ProjectMember(project=project, team_member=member)
+        db.session.add(membership)
+        db.session.commit()
+        AuditLog.log(
+            action="project_member_added",
+            entity_type="ProjectMember",
+            entity_id=membership.id,
+            user=current_user,
+            project_id=project.id,
+            details=f"Added {member.name} to {project.name}",
+            ip_address=get_client_ip(),
+        )
+        flash(f"Added {member.name} to project.", "success")
+    return redirect(url_for("management.project_detail", project_id=project.id))
+
+
+@management_bp.route(
+    "/projects/<int:project_id>/members/<int:member_id>/remove", methods=["POST"]
+)
+@management_required
+def remove_project_member(project_id, member_id):
+    project = get_project_or_404(project_id)
+    check_project_permission(project)
+    membership = ProjectMember.query.filter_by(
+        project_id=project.id, team_member_id=member_id
+    ).first()
+    if not membership:
+        flash("Membership not found.", "warning")
+        return redirect(url_for("management.project_detail", project_id=project.id))
+    member_name = membership.team_member.name
+    db.session.delete(membership)
+    db.session.commit()
+    AuditLog.log(
+        action="project_member_removed",
+        entity_type="ProjectMember",
+        entity_id=member_id,
+        user=current_user,
+        project_id=project.id,
+        details=f"Removed {member_name} from project {project.name}. Historical assignments preserved.",
+        ip_address=get_client_ip(),
+    )
+    flash(
+        f"Removed {member_name} from project. Historical assignments preserved.",
+        "info",
+    )
+    return redirect(url_for("management.project_detail", project_id=project.id))
 
 
 @management_bp.route("/projects/<int:project_id>/edit", methods=["GET", "POST"])
@@ -285,6 +366,15 @@ def edit_project(project_id):
             project.end_date = form.end_date.data
             project.status = form.status.data
             db.session.commit()
+            AuditLog.log(
+                action="project_updated",
+                entity_type="Project",
+                entity_id=project.id,
+                user=current_user,
+                project_id=project.id,
+                details=f"Updated project '{project.name}'",
+                ip_address=get_client_ip(),
+            )
             flash("Project updated.", "success")
             return redirect(url_for("management.project_detail", project_id=project.id))
     return render_template(
@@ -300,8 +390,18 @@ def edit_project(project_id):
 def delete_project(project_id):
     project = get_project_or_404(project_id)
     check_project_permission(project)
+    proj_name = project.name
+    proj_id = project.id
     db.session.delete(project)
     db.session.commit()
+    AuditLog.log(
+        action="project_deleted",
+        entity_type="Project",
+        entity_id=proj_id,
+        user=current_user,
+        details=f"Deleted project '{proj_name}'",
+        ip_address=get_client_ip(),
+    )
     flash("Project and its sprints and tasks were deleted.", "success")
     return redirect(url_for("management.projects"))
 
@@ -476,7 +576,7 @@ def delete_team_member(member_id):
 @management_bp.route("/tasks")
 @login_required
 def tasks():
-    task_list = (
+    all_tasks = (
         Task.query.join(Sprint)
         .join(Project)
         .options(
@@ -486,6 +586,7 @@ def tasks():
         .order_by(Project.name, Sprint.start_date, Task.id)
         .all()
     )
+    task_list = [t for t in all_tasks if can_view_project(t.sprint.project)]
     return render_template(
         "management/kanban.html",
         tasks=task_list,

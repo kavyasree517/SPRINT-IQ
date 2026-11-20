@@ -1,0 +1,108 @@
+{% extends "base.html" %}
+
+{% block title %}System Settings — SprintIQ{% endblock %}
+{% block page_title %}System Settings{% endblock %}
+
+{% block content %}
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-3 page-header mb-4">
+  <div>
+    <h1>System Configuration & Health</h1>
+    <p>Read-only overview of engine thresholds, algorithm parameters, and database state.</p>
+  </div>
+  <a class="btn btn-outline-primary" href="{{ url_for('admin.audit_logs') }}">
+    <i class="bi bi-clock-history me-1"></i> View Audit Logs
+  </a>
+</div>
+
+<!-- Stats row -->
+<div class="row g-3 mb-4">
+  <div class="col-6 col-md-3">
+    <div class="card p-3 h-100">
+      <span class="small text-muted mb-1"><i class="bi bi-people me-1"></i>Total Users</span>
+      <strong class="fs-4">{{ stats.total_users }}</strong>
+      <small class="text-success">{{ stats.active_users }} active</small>
+    </div>
+  </div>
+  <div class="col-6 col-md-3">
+    <div class="card p-3 h-100">
+      <span class="small text-muted mb-1"><i class="bi bi-kanban me-1"></i>Projects</span>
+      <strong class="fs-4">{{ stats.total_projects }}</strong>
+      <small class="text-muted">{{ stats.total_sprints }} sprints</small>
+    </div>
+  </div>
+  <div class="col-6 col-md-3">
+    <div class="card p-3 h-100">
+      <span class="small text-muted mb-1"><i class="bi bi-list-task me-1"></i>Tasks</span>
+      <strong class="fs-4">{{ stats.total_tasks }}</strong>
+      <small class="text-muted">{{ stats.total_team_members }} team members</small>
+    </div>
+  </div>
+  <div class="col-6 col-md-3">
+    <div class="card p-3 h-100">
+      <span class="small text-muted mb-1"><i class="bi bi-shield-check me-1"></i>Audit Logs</span>
+      <strong class="fs-4">{{ stats.total_audit_logs }}</strong>
+      <small class="text-muted">Security events logged</small>
+    </div>
+  </div>
+</div>
+
+<!-- Environment & Thresholds -->
+<div class="row g-4">
+  <div class="col-12 col-lg-6">
+    <div class="card p-4 h-100">
+      <h2 class="h5 mb-3"><i class="bi bi-cpu me-2"></i>Decision Support Engine Weights</h2>
+      <p class="small text-muted mb-3">Deterministic, rule-based formula for multi-factor task allocation:</p>
+      <div class="p-3 bg-light rounded mb-3 font-monospace small">
+        <strong>Allocation Score =</strong><br>
+        &nbsp;&nbsp;0.40 × Skill Match +<br>
+        &nbsp;&nbsp;0.30 × Capacity Score +<br>
+        &nbsp;&nbsp;0.20 × Availability Score +<br>
+        &nbsp;&nbsp;0.10 × Priority Suitability
+      </div>
+      <h3 class="h6 mb-2">Workload Balancing Limits</h3>
+      <ul class="list-group list-group-flush small">
+        <li class="list-group-item d-flex justify-content-between px-0">
+          <span>Overload Threshold</span>
+          <strong>&gt; {{ thresholds.ALLOCATION_OVERLOAD_THRESHOLD }}%</strong>
+        </li>
+        <li class="list-group-item d-flex justify-content-between px-0">
+          <span>Underutilized Threshold</span>
+          <strong>&lt; {{ thresholds.ALLOCATION_UNDERUTILIZED_THRESHOLD }}%</strong>
+        </li>
+        <li class="list-group-item d-flex justify-content-between px-0">
+          <span>Balanced Band</span>
+          <strong>{{ thresholds.ALLOCATION_UNDERUTILIZED_THRESHOLD }}% – {{ thresholds.ALLOCATION_OVERLOAD_THRESHOLD }}%</strong>
+        </li>
+      </ul>
+    </div>
+  </div>
+
+  <div class="col-12 col-lg-6">
+    <div class="card p-4 h-100">
+      <h2 class="h5 mb-3"><i class="bi bi-exclamation-triangle me-2"></i>Risk Detector Thresholds</h2>
+      <ul class="list-group list-group-flush small">
+        <li class="list-group-item d-flex justify-content-between px-0">
+          <span>Approaching Deadline Warning Window</span>
+          <strong>{{ thresholds.RISK_DEADLINE_WARNING_DAYS }} days</strong>
+        </li>
+        <li class="list-group-item d-flex justify-content-between px-0">
+          <span>High Severity Deadline</span>
+          <strong>&le; {{ thresholds.RISK_DEADLINE_HIGH_DAYS }} day</strong>
+        </li>
+        <li class="list-group-item d-flex justify-content-between px-0">
+          <span>Overdue High Severity</span>
+          <strong>&ge; {{ thresholds.RISK_OVERDUE_HIGH_DAYS }} days</strong>
+        </li>
+        <li class="list-group-item d-flex justify-content-between px-0">
+          <span>Overload High Severity</span>
+          <strong>&ge; {{ thresholds.RISK_OVERLOAD_HIGH_PERCENT }}%</strong>
+        </li>
+        <li class="list-group-item d-flex justify-content-between px-0">
+          <span>Sprint Completion Warning</span>
+          <strong>{{ thresholds.RISK_SPRINT_WARNING_DAYS }} days remaining</strong>
+        </li>
+      </ul>
+    </div>
+  </div>
+</div>
+{% endblock %}

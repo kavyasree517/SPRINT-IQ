@@ -19,7 +19,10 @@ def load_user(user_id):
     from .models import User
 
     try:
-        return db.session.get(User, int(user_id))
+        user = db.session.get(User, int(user_id))
+        if user and not getattr(user, "is_active", True):
+            return None
+        return user
     except (TypeError, ValueError):
         return None
 
@@ -126,6 +129,26 @@ def _upgrade_phase7_schema():
             )
 
 
+def _upgrade_rbac_schema():
+    inspector = inspect(db.engine)
+    if "users" not in inspector.get_table_names():
+        return
+
+    columns = {column["name"] for column in inspector.get_columns("users")}
+    with db.engine.begin() as connection:
+        if "is_active" not in columns:
+            connection.exec_driver_sql(
+                "ALTER TABLE users ADD COLUMN is_active BOOLEAN NOT NULL DEFAULT 1"
+            )
+        if "last_login_at" not in columns:
+            connection.exec_driver_sql(
+                "ALTER TABLE users ADD COLUMN last_login_at DATETIME"
+            )
+        connection.exec_driver_sql(
+            "UPDATE users SET is_active = 1 WHERE is_active IS NULL"
+        )
+
+
 def create_app(test_config=None):
     """Application factory.
 
@@ -147,12 +170,14 @@ def create_app(test_config=None):
     from .auth import auth_bp
     from .management import management_bp
     from .api import api_bp
+    from .admin import admin_bp
     from . import models
 
     app.register_blueprint(main_bp)
     app.register_blueprint(auth_bp)
     app.register_blueprint(management_bp)
     app.register_blueprint(api_bp)
+    app.register_blueprint(admin_bp)
 
     @app.errorhandler(HTTPException)
     def handle_http_error(error):
@@ -216,5 +241,6 @@ def create_app(test_config=None):
         _upgrade_phase3_schema()
         _upgrade_phase4_schema()
         _upgrade_phase7_schema()
+        _upgrade_rbac_schema()
 
     return app

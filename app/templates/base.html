@@ -34,30 +34,40 @@
       <li class="sidebar-nav-item">
         <a href="{{ url_for('main.dashboard') }}" class="sidebar-nav-link">
           <i class="bi bi-grid-1x2-fill nav-icon"></i>
-          <span>Dashboard</span>
+          <span>{% if current_user.role == 'team_member' %}My Dashboard{% else %}Dashboard{% endif %}</span>
         </a>
       </li>
       <li class="sidebar-nav-item">
         <a href="{{ url_for('management.projects') }}" class="sidebar-nav-link">
           <i class="bi bi-kanban-fill nav-icon"></i>
-          <span>Projects</span>
+          <span>{% if current_user.role == 'administrator' %}All Projects{% elif current_user.role == 'team_member' %}My Projects{% else %}Projects{% endif %}</span>
         </a>
       </li>
-      <li class="sidebar-nav-item">
-        <a href="{{ url_for('management.sprints') }}" class="sidebar-nav-link">
-          <i class="bi bi-lightning-charge-fill nav-icon"></i>
-          <span>Sprints</span>
-        </a>
-      </li>
+      {% if current_user.role in ['administrator', 'project_manager'] %}
+        <li class="sidebar-nav-item">
+          <a href="{{ url_for('management.sprints') }}" class="sidebar-nav-link">
+            <i class="bi bi-lightning-charge-fill nav-icon"></i>
+            <span>Sprints</span>
+          </a>
+        </li>
+      {% endif %}
       <li class="sidebar-nav-item">
         <a href="{{ url_for('management.tasks') }}" class="sidebar-nav-link">
           <i class="bi bi-check2-square nav-icon"></i>
-          <span>Tasks</span>
+          <span>{% if current_user.role == 'team_member' %}My Tasks{% else %}Tasks{% endif %}</span>
         </a>
       </li>
+      {% if current_user.is_authenticated and current_user.role == 'team_member' %}
+        <li class="sidebar-nav-item">
+          <a href="{{ url_for('main.profile') }}" class="sidebar-nav-link">
+            <i class="bi bi-person-badge-fill nav-icon"></i>
+            <span>My Profile & Workload</span>
+          </a>
+        </li>
+      {% endif %}
     </ul>
 
-    <!-- Team & Intelligence section -->
+    <!-- Management & Intelligence section -->
     {% if current_user.is_authenticated and current_user.role in ['administrator', 'project_manager'] %}
       <span class="sidebar-section-label">Intelligence</span>
       <ul class="sidebar-nav">
@@ -86,6 +96,31 @@
           <a href="{{ url_for('management.team_members') }}" class="sidebar-nav-link">
             <i class="bi bi-people-fill nav-icon"></i>
             <span>Team Members</span>
+          </a>
+        </li>
+      </ul>
+    {% endif %}
+
+    <!-- Admin Section -->
+    {% if current_user.is_authenticated and current_user.role == 'administrator' %}
+      <span class="sidebar-section-label">Administration</span>
+      <ul class="sidebar-nav">
+        <li class="sidebar-nav-item">
+          <a href="{{ url_for('admin.users') }}" class="sidebar-nav-link">
+            <i class="bi bi-people-fill nav-icon"></i>
+            <span>User Management</span>
+          </a>
+        </li>
+        <li class="sidebar-nav-item">
+          <a href="{{ url_for('admin.audit_logs') }}" class="sidebar-nav-link">
+            <i class="bi bi-clock-history nav-icon"></i>
+            <span>Audit Logs</span>
+          </a>
+        </li>
+        <li class="sidebar-nav-item">
+          <a href="{{ url_for('admin.settings') }}" class="sidebar-nav-link">
+            <i class="bi bi-gear-fill nav-icon"></i>
+            <span>System Settings</span>
           </a>
         </li>
       </ul>
@@ -120,10 +155,21 @@
               <i class="bi bi-exclamation-triangle"></i>
             </a>
           {% endif %}
-          <div class="topnav-avatar" title="{{ current_user.username }}">
-            {{ current_user.username[0].upper() }}
-          </div>
-          <span class="small text-muted d-none d-sm-inline">{{ current_user.username }}</span>
+          <a href="{{ url_for('main.profile') }}" class="text-decoration-none d-flex align-items-center gap-2 me-1" title="My Profile">
+            <div class="topnav-avatar">
+              {{ current_user.username[0].upper() }}
+            </div>
+            <div class="d-none d-sm-inline">
+              <span class="small fw-semibold text-dark">{{ current_user.username }}</span>
+              {% if current_user.role == 'administrator' %}
+                <span class="badge text-bg-danger ms-1" style="font-size:0.65rem;">Admin</span>
+              {% elif current_user.role == 'project_manager' %}
+                <span class="badge text-bg-primary ms-1" style="font-size:0.65rem;">PM</span>
+              {% else %}
+                <span class="badge text-bg-secondary ms-1" style="font-size:0.65rem;">Member</span>
+              {% endif %}
+            </div>
+          </a>
           <form action="{{ url_for('auth.logout') }}" method="post" class="m-0">
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
             <button type="submit" class="btn btn-sm btn-outline-secondary">Sign out</button>

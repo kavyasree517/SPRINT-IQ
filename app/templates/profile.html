@@ -1,0 +1,139 @@
+{% extends "base.html" %}
+
+{% block title %}My Profile & Workload — SprintIQ{% endblock %}
+{% block page_title %}My Profile{% endblock %}
+
+{% block content %}
+<div class="row g-4">
+  <!-- Left column: Profile & Skills -->
+  <div class="col-12 col-lg-6">
+    <div class="card p-4 mb-4">
+      <div class="d-flex align-items-center gap-3 mb-4">
+        <div class="avatar-circle bg-primary text-white fw-bold fs-4" style="width:56px;height:56px;display:flex;align-items:center;justify-content:center;border-radius:50%;">
+          {{ user.username[:2]|upper }}
+        </div>
+        <div>
+          <h2 class="h4 mb-0">{{ user.username }}</h2>
+          <span class="text-muted">{{ user.email }}</span>
+          <div class="mt-1">
+            {% if user.role == 'administrator' %}
+              <span class="badge text-bg-danger"><i class="bi bi-shield-lock-fill me-1"></i>Administrator</span>
+            {% elif user.role == 'project_manager' %}
+              <span class="badge text-bg-primary"><i class="bi bi-kanban-fill me-1"></i>Project Manager</span>
+            {% else %}
+              <span class="badge text-bg-secondary"><i class="bi bi-person-fill me-1"></i>Team Member</span>
+            {% endif %}
+            <span class="badge text-bg-success ms-1">Active</span>
+          </div>
+        </div>
+      </div>
+
+      <h3 class="h6 text-muted mb-3">Skills & Availability</h3>
+      <form method="post">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="hidden" name="action" value="update_skills">
+
+        <div class="mb-3">
+          <label class="form-label" for="skills-input">Technical Skills</label>
+          <input type="text" id="skills-input" name="skills" class="form-control"
+                 value="{{ member.skills if member else '' }}"
+                 placeholder="e.g. Python, React, Flask, Docker, SQL">
+          <div class="form-text">Comma-separated skills used by the Intelligent Task Allocation Engine.</div>
+        </div>
+
+        <div class="row g-3 mb-3">
+          <div class="col-6">
+            <label class="form-label" for="avail-hours">Available Hours (Sprint)</label>
+            <input type="number" step="0.5" min="0" id="avail-hours" name="available_hours" class="form-control"
+                   value="{{ member.available_hours if member else 0 }}">
+          </div>
+          <div class="col-6">
+            <label class="form-label" for="daily-cap">Daily Capacity (Hours)</label>
+            <input type="number" step="0.5" min="0" max="24" id="daily-cap" name="daily_capacity" class="form-control"
+                   value="{{ member.daily_capacity if member else 8 }}">
+          </div>
+        </div>
+
+        <button class="btn btn-primary" type="submit">
+          <i class="bi bi-check-lg me-1"></i> Save Skills & Capacity
+        </button>
+      </form>
+    </div>
+
+    <!-- Change Password Card -->
+    <div class="card p-4">
+      <h3 class="h5 mb-3"><i class="bi bi-key me-2"></i>Change Password</h3>
+      <form method="post">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="hidden" name="action" value="change_password">
+
+        <div class="mb-3">
+          <label class="form-label" for="curr-pw">Current Password</label>
+          <input type="password" id="curr-pw" name="current_password" class="form-control" required>
+        </div>
+
+        <div class="mb-3">
+          <label class="form-label" for="new-pw">New Password</label>
+          <input type="password" id="new-pw" name="new_password" class="form-control" minlength="6" required>
+        </div>
+
+        <div class="mb-3">
+          <label class="form-label" for="conf-pw">Confirm New Password</label>
+          <input type="password" id="conf-pw" name="confirm_password" class="form-control" required>
+        </div>
+
+        <button class="btn btn-outline-primary" type="submit">Update Password</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- Right column: Personal Workload & Assigned Tasks -->
+  <div class="col-12 col-lg-6">
+    <div class="card p-4 mb-4">
+      <h3 class="h5 mb-3"><i class="bi bi-speedometer2 me-2"></i>Personal Workload Utilization</h3>
+      <div class="d-flex justify-content-between align-items-center mb-2">
+        <span class="text-muted">Sprint Capacity Used</span>
+        <strong class="fs-5">{{ utilization }}%</strong>
+      </div>
+      <div class="progress mb-3" style="height:10px;">
+        <div class="progress-bar {% if utilization > 100 %}bg-danger{% elif utilization >= 50 %}bg-success{% else %}bg-warning{% endif %}"
+             style="width:{{ [utilization, 100]|min }}%"></div>
+      </div>
+      <div class="d-flex justify-content-between small text-muted">
+        <span>Assigned Effort: <strong>{{ total_assigned_hours }}h</strong></span>
+        <span>Available: <strong>{{ member.available_hours if member else 0 }}h</strong></span>
+      </div>
+    </div>
+
+    <div class="card p-4">
+      <h3 class="h5 mb-3">
+        <i class="bi bi-list-task me-2"></i>My Active Assignments
+        <span class="badge text-bg-light ms-1">{{ assigned_tasks | length }}</span>
+      </h3>
+      {% if assigned_tasks %}
+        <div class="list-group list-group-flush">
+          {% for t in assigned_tasks %}
+            <div class="list-group-item px-0 py-2 d-flex justify-content-between align-items-center">
+              <div>
+                <strong>{{ t.title }}</strong>
+                <div class="small text-muted">
+                  {{ t.sprint.project.name }} · {{ t.sprint.name }}
+                  {% if t.due_date %} · Due {{ t.due_date }}{% endif %}
+                </div>
+              </div>
+              <div class="text-end">
+                <span class="badge priority-{{ t.priority }}">{{ t.priority|title }}</span>
+                <span class="badge {% if t.status == 'done' %}text-bg-success{% elif t.status == 'in_progress' %}text-bg-primary{% else %}text-bg-light text-dark{% endif %} d-block mt-1">
+                  {{ t.status|replace('_', ' ')|title }}
+                </span>
+              </div>
+            </div>
+          {% endfor %}
+        </div>
+      {% else %}
+        <p class="text-muted small mb-0">You currently have no tasks assigned.</p>
+      {% endif %}
+    </div>
+  </div>
+</div>
+{% endblock %}

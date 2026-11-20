@@ -1,0 +1,94 @@
+{% extends "base.html" %}
+
+{% block title %}System Audit Logs — SprintIQ{% endblock %}
+{% block page_title %}Audit Logs{% endblock %}
+
+{% block content %}
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-3 page-header mb-4">
+  <div>
+    <h1>System Audit Trail</h1>
+    <p>Immutable security and activity logs tracking administrative, project, and allocation events.</p>
+  </div>
+  <a class="btn btn-outline-primary" href="{{ url_for('admin.settings') }}">
+    <i class="bi bi-gear me-1"></i> System Settings
+  </a>
+</div>
+
+<!-- Filters -->
+<form method="get" class="card p-3 mb-4">
+  <div class="row g-2 align-items-end">
+    <div class="col-12 col-md-4">
+      <label class="form-label" for="action-filter">Action</label>
+      <select id="action-filter" name="action" class="form-select">
+        <option value="">All Actions</option>
+        {% for a in actions %}
+          <option value="{{ a }}" {% if selected_action == a %}selected{% endif %}>{{ a }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div class="col-12 col-md-4">
+      <label class="form-label" for="entity-filter">Entity Type</label>
+      <select id="entity-filter" name="entity" class="form-select">
+        <option value="">All Entities</option>
+        {% for e in entities %}
+          <option value="{{ e }}" {% if selected_entity == e %}selected{% endif %}>{{ e }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div class="col-12 col-md-4 d-flex gap-2">
+      <button class="btn btn-primary flex-grow-1" type="submit">Filter</button>
+      {% if selected_action or selected_entity %}
+        <a class="btn btn-outline-secondary" href="{{ url_for('admin.audit_logs') }}">Clear</a>
+      {% endif %}
+    </div>
+  </div>
+</form>
+
+<!-- Logs Table -->
+<div class="card">
+  <div class="table-responsive">
+    <table class="table table-hover align-middle mb-0" style="font-size:0.9rem;">
+      <thead>
+        <tr>
+          <th>Timestamp (UTC)</th>
+          <th>Actor</th>
+          <th>Action</th>
+          <th>Target Entity</th>
+          <th>Details</th>
+          <th>IP Address</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for log in logs %}
+          <tr>
+            <td class="text-nowrap small text-muted">
+              {{ log.created_at.strftime('%Y-%m-%d %H:%M:%S') if log.created_at else '—' }}
+            </td>
+            <td>
+              <strong>{{ log.user_username or 'System / Anonymous' }}</strong>
+            </td>
+            <td>
+              <span class="badge text-bg-light border text-dark">{{ log.action }}</span>
+            </td>
+            <td>
+              <span class="small">{{ log.entity_type }} {% if log.entity_id %}#{{ log.entity_id }}{% endif %}</span>
+            </td>
+            <td class="small text-secondary" style="max-width:320px;word-break:break-word;">
+              {{ log.details or '—' }}
+            </td>
+            <td class="small text-muted font-monospace">
+              {{ log.ip_address or '—' }}
+            </td>
+          </tr>
+        {% else %}
+          <tr>
+            <td colspan="6" class="text-center p-4 text-muted">
+              No audit log entries found.
+            </td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}

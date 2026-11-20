@@ -79,6 +79,59 @@
   </div>
 </div>
 
+<!-- Project Members Section -->
+<div class="card p-4 mb-4">
+  <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+    <h2 class="h5 mb-0">
+      <i class="bi bi-people-fill text-primary me-2"></i>Project Team Members
+      <span class="badge text-bg-light ms-1">{{ project.memberships | length }}</span>
+    </h2>
+    {% if can_manage and available_members %}
+      <form method="post" action="{{ url_for('management.add_project_member', project_id=project.id) }}" class="d-flex gap-2">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <select name="team_member_id" class="form-select form-select-sm" style="max-width:240px;" required>
+          <option value="">Select member to add…</option>
+          {% for m in available_members %}
+            <option value="{{ m.id }}">{{ m.name }} ({{ m.email }})</option>
+          {% endfor %}
+        </select>
+        <button class="btn btn-sm btn-primary" type="submit">
+          <i class="bi bi-person-plus me-1"></i>Add
+        </button>
+      </form>
+    {% endif %}
+  </div>
+
+  {% if project.memberships %}
+    <div class="row g-2">
+      {% for m in project.memberships %}
+        <div class="col-12 col-sm-6 col-lg-4">
+          <div class="p-2 border rounded d-flex justify-content-between align-items-center bg-light">
+            <div>
+              <strong class="small d-block">{{ m.team_member.name }}</strong>
+              <span class="text-muted small">{{ m.team_member.email or 'No email' }}</span>
+              {% if m.team_member.skills %}
+                <div class="badge text-bg-secondary text-truncate d-block mt-1" style="max-width:180px;">{{ m.team_member.skills }}</div>
+              {% endif %}
+            </div>
+            {% if can_manage %}
+              <form method="post" action="{{ url_for('management.remove_project_member', project_id=project.id, member_id=m.team_member_id) }}"
+                    onsubmit="return confirm('Remove {{ m.team_member.name }} from this project? Their past task records will remain intact.');">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <button class="btn btn-sm btn-outline-danger" type="submit" title="Remove Member">
+                  <i class="bi bi-x-lg"></i>
+                </button>
+              </form>
+            {% endif %}
+          </div>
+        </div>
+      {% endfor %}
+    </div>
+  {% else %}
+    <p class="small text-muted mb-0">No team members assigned to this project yet.</p>
+  {% endif %}
+</div>
+
 <!-- Sprints section -->
 <div class="d-flex justify-content-between align-items-center mb-3">
   <h2 class="h4 mb-0">
