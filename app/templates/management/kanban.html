@@ -326,7 +326,10 @@
           bodyData.append('csrf_token', csrfToken);
           bodyData.append('status', targetStatus);
 
-          const response = await fetch(`/management/tasks/${taskId}/status`, {
+          const form = draggedCard.querySelector('form');
+          const updateUrl = (form && form.action) || `{{ url_for('management.update_task_status', task_id=0) }}`.replace('/0/', `/${taskId}/`);
+
+          const response = await fetch(updateUrl, {
             method: 'POST',
             headers: {
               'Content-Type': 'application/x-www-form-urlencoded',
