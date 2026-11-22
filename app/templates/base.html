@@ -51,6 +51,18 @@
             <span>Sprints</span>
           </a>
         </li>
+        <li class="sidebar-nav-item">
+          <a href="{{ url_for('management.backlog') }}" class="sidebar-nav-link">
+            <i class="bi bi-stack nav-icon"></i>
+            <span>Product Backlog</span>
+          </a>
+        </li>
+        <li class="sidebar-nav-item">
+          <a href="{{ url_for('management.sprint_planning') }}" class="sidebar-nav-link">
+            <i class="bi bi-calendar2-range nav-icon"></i>
+            <span>Sprint Planning</span>
+          </a>
+        </li>
       {% endif %}
       <li class="sidebar-nav-item">
         <a href="{{ url_for('management.tasks') }}" class="sidebar-nav-link">

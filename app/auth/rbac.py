@@ -82,7 +82,8 @@ def can_change_task_status(task, user=None):
     user = user or current_user
     if not getattr(user, "is_authenticated", False):
         return False
-    if can_manage_project(task.sprint.project, user):
+    proj = task.project or (task.sprint.project if task.sprint else None)
+    if proj and can_manage_project(proj, user):
         return True
     if user.team_member and any(
         assignment.team_member_id == user.team_member.id

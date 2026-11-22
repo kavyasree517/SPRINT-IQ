@@ -1,7 +1,7 @@
 from datetime import datetime, timezone
 
 from flask_login import UserMixin
-from sqlalchemy import CheckConstraint, UniqueConstraint, func
+from sqlalchemy import CheckConstraint, UniqueConstraint, func, event
 from werkzeug.security import check_password_hash, generate_password_hash
 
 from . import db
@@ -70,6 +70,7 @@ class Project(db.Model):
 
     owner = db.relationship("User", back_populates="owned_projects")
     sprints = db.relationship("Sprint", back_populates="project", cascade="all, delete-orphan")
+    tasks = db.relationship("Task", back_populates="project", cascade="all, delete-orphan")
     memberships = db.relationship(
         "ProjectMember", back_populates="project", cascade="all, delete-orphan"
     )
@@ -152,7 +153,12 @@ class Task(db.Model):
     )
 
     id = db.Column(db.Integer, primary_key=True)
-    sprint_id = db.Column(db.Integer, db.ForeignKey("sprints.id", ondelete="CASCADE"), nullable=False)
+    project_id = db.Column(
+        db.Integer, db.ForeignKey("projects.id", ondelete="CASCADE"), nullable=True, index=True
+    )
+    sprint_id = db.Column(
+        db.Integer, db.ForeignKey("sprints.id", ondelete="CASCADE"), nullable=True, index=True
+    )
     title = db.Column(db.String(200), nullable=False)
     description = db.Column(db.Text)
     required_skills = db.Column(db.Text, nullable=False, default="", server_default="")
@@ -162,11 +168,29 @@ class Task(db.Model):
     status = db.Column(db.String(32), nullable=False, default="todo", server_default="todo")
     due_date = db.Column(db.Date)
 
+    project = db.relationship("Project", back_populates="tasks")
     sprint = db.relationship("Sprint", back_populates="tasks")
     assignments = db.relationship("TaskAssignment", back_populates="task", cascade="all, delete-orphan")
     allocation_rejections = db.relationship(
         "AllocationRejection", back_populates="task", cascade="all, delete-orphan"
     )
+
+    @property
+    def parent_project(self):
+        if self.project:
+            return self.project
+        if self.sprint:
+            return self.sprint.project
+        return None
+
+
+@event.listens_for(Task, "before_insert")
+@event.listens_for(Task, "before_update")
+def set_task_project_from_sprint(mapper, connection, target):
+    if target.sprint and not target.project_id:
+        target.project_id = target.sprint.project_id
+    elif target.project and not target.project_id:
+        target.project_id = target.project.id
 
 
 class TaskAssignment(db.Model):

@@ -19,6 +19,12 @@
     </div>
     {% if can_manage %}
       <div class="d-flex flex-wrap gap-2">
+        <a class="btn btn-outline-primary" href="{{ url_for('management.backlog', project_id=project.id) }}">
+          <i class="bi bi-stack me-1"></i>Backlog
+        </a>
+        <a class="btn btn-outline-primary" href="{{ url_for('management.sprint_planning', project_id=project.id) }}">
+          <i class="bi bi-calendar2-range me-1"></i>Sprint Planning
+        </a>
         <a class="btn btn-primary" href="{{ url_for('management.create_sprint', project_id=project.id) }}">
           <i class="bi bi-plus-lg me-1"></i>New sprint
         </a>

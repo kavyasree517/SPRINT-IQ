@@ -269,6 +269,7 @@ def _sprint_json(sprint, include_tasks=False):
 def _task_json(task):
     return {
         "id": task.id,
+        "project_id": task.project_id or (task.sprint.project_id if task.sprint else None),
         "sprint_id": task.sprint_id,
         "title": task.title,
         "description": task.description,
@@ -740,6 +741,7 @@ def create_task():
     _only_fields(
         data,
         {
+            "project_id",
             "sprint_id",
             "title",
             "description",
@@ -752,11 +754,21 @@ def create_task():
         },
     )
     sprint_id = data.get("sprint_id")
-    if isinstance(sprint_id, bool) or not isinstance(sprint_id, int) or sprint_id < 1:
-        abort(400, description="sprint_id must be a positive integer.")
-    sprint = _sprint(sprint_id)
-    _check_project_manager(sprint.project)
-    task = Task(sprint=sprint)
+    project_id = data.get("project_id")
+    if sprint_id is not None:
+        if isinstance(sprint_id, bool) or not isinstance(sprint_id, int) or sprint_id < 1:
+            abort(400, description="sprint_id must be a positive integer.")
+        sprint = _sprint(sprint_id)
+        _check_project_manager(sprint.project)
+        task = Task(sprint=sprint, project_id=sprint.project_id)
+    elif project_id is not None:
+        if isinstance(project_id, bool) or not isinstance(project_id, int) or project_id < 1:
+            abort(400, description="project_id must be a positive integer.")
+        project = _project(project_id)
+        _check_project_manager(project)
+        task = Task(project=project, sprint_id=None)
+    else:
+        abort(400, description="Either sprint_id or project_id is required.")
     _set_task_fields(task, data, creating=True)
     db.session.add(task)
     db.session.commit()
@@ -770,6 +782,8 @@ def get_task(task_id):
 
 
 def _assignment_eligibility_issues(task):
+    if not task.sprint:
+        return []
     issues = []
     for assignment in task.assignments:
         workload = member_workload(
@@ -796,7 +810,8 @@ def _assignment_eligibility_issues(task):
 @_login_required
 def update_task(task_id):
     task = _task(task_id)
-    is_manager = _can_manage(task.sprint.project)
+    project = task.parent_project or (task.sprint.project if task.sprint else None)
+    is_manager = _can_manage(project) if project else False
     is_assignee = any(
         assignment.team_member.user_id == current_user.id for assignment in task.assignments
     )
@@ -830,11 +845,15 @@ def update_task(task_id):
         if not is_manager:
             abort(403, description="Only a project manager can move a task to another sprint.")
         sprint_id = data["sprint_id"]
-        if isinstance(sprint_id, bool) or not isinstance(sprint_id, int) or sprint_id < 1:
-            abort(400, description="sprint_id must be a positive integer.")
-        destination = _sprint(sprint_id)
-        _check_project_manager(destination.project)
-        task.sprint = destination
+        if sprint_id is not None:
+            if isinstance(sprint_id, bool) or not isinstance(sprint_id, int) or sprint_id < 1:
+                abort(400, description="sprint_id must be a positive integer.")
+            destination = _sprint(sprint_id)
+            _check_project_manager(destination.project)
+            task.sprint = destination
+            task.project_id = destination.project_id
+        else:
+            task.sprint = None
     if (
         is_manager
         and not override
@@ -856,7 +875,9 @@ def update_task(task_id):
 @_manager_required
 def delete_task(task_id):
     task = _task(task_id)
-    _check_project_manager(task.sprint.project)
+    project = task.parent_project or (task.sprint.project if task.sprint else None)
+    if project:
+        _check_project_manager(project)
     db.session.delete(task)
     db.session.commit()
     return "", 204
@@ -866,7 +887,9 @@ def delete_task(task_id):
 @_manager_required
 def assign_task(task_id):
     task = _task(task_id)
-    _check_project_manager(task.sprint.project)
+    project = task.parent_project or (task.sprint.project if task.sprint else None)
+    if project:
+        _check_project_manager(project)
     if task.status == "done":
         abort(409, description="Completed tasks cannot be newly assigned.")
     data = _body()
@@ -928,7 +951,9 @@ def assign_task(task_id):
 @_manager_required
 def remove_task_assignment(task_id, member_id):
     task = _task(task_id)
-    _check_project_manager(task.sprint.project)
+    project = task.parent_project or (task.sprint.project if task.sprint else None)
+    if project:
+        _check_project_manager(project)
     assignment = TaskAssignment.query.filter_by(
         task_id=task.id, team_member_id=member_id
     ).first()
@@ -984,7 +1009,9 @@ def sprint_allocations(sprint_id):
 @_manager_required
 def reject_allocation(task_id):
     task = _task(task_id)
-    _check_project_manager(task.sprint.project)
+    project = task.parent_project or (task.sprint.project if task.sprint else None)
+    if project:
+        _check_project_manager(project)
     data = _body()
     _only_fields(data, {"team_member_id"})
     member_id = data.get("team_member_id")

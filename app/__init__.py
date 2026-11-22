@@ -149,6 +149,60 @@ def _upgrade_rbac_schema():
         )
 
 
+def _upgrade_phase_a_schema():
+    inspector = inspect(db.engine)
+    if "tasks" not in inspector.get_table_names():
+        return
+
+    cols = {c["name"]: c for c in inspector.get_columns("tasks")}
+    has_project_id = "project_id" in cols
+    sprint_is_nullable = cols.get("sprint_id", {}).get("nullable", True)
+
+    if not has_project_id or not sprint_is_nullable:
+        if db.engine.dialect.name == "sqlite":
+            with db.engine.begin() as connection:
+                connection.exec_driver_sql("PRAGMA foreign_keys=OFF;")
+                connection.exec_driver_sql("""
+                    CREATE TABLE IF NOT EXISTS tasks_new (
+                        id INTEGER PRIMARY KEY,
+                        project_id INTEGER REFERENCES projects(id) ON DELETE CASCADE,
+                        sprint_id INTEGER REFERENCES sprints(id) ON DELETE CASCADE,
+                        title VARCHAR(200) NOT NULL,
+                        description TEXT,
+                        required_skills TEXT NOT NULL DEFAULT '',
+                        priority VARCHAR(32) NOT NULL DEFAULT 'medium',
+                        estimated_hours FLOAT NOT NULL DEFAULT 0,
+                        actual_hours FLOAT NOT NULL DEFAULT 0,
+                        status VARCHAR(32) NOT NULL DEFAULT 'todo',
+                        due_date DATE,
+                        CONSTRAINT ck_tasks_estimated_hours CHECK (estimated_hours >= 0),
+                        CONSTRAINT ck_tasks_actual_hours CHECK (actual_hours >= 0)
+                    );
+                """)
+                if has_project_id:
+                    connection.exec_driver_sql("""
+                        INSERT INTO tasks_new (id, project_id, sprint_id, title, description, required_skills, priority, estimated_hours, actual_hours, status, due_date)
+                        SELECT id, project_id, sprint_id, title, description, COALESCE(required_skills, ''), COALESCE(priority, 'medium'), COALESCE(estimated_hours, 0), COALESCE(actual_hours, 0), COALESCE(status, 'todo'), due_date
+                        FROM tasks;
+                    """)
+                else:
+                    connection.exec_driver_sql("""
+                        INSERT INTO tasks_new (id, project_id, sprint_id, title, description, required_skills, priority, estimated_hours, actual_hours, status, due_date)
+                        SELECT id, (SELECT project_id FROM sprints WHERE sprints.id = tasks.sprint_id), sprint_id, title, description, COALESCE(required_skills, ''), COALESCE(priority, 'medium'), COALESCE(estimated_hours, 0), COALESCE(actual_hours, 0), COALESCE(status, 'todo'), due_date
+                        FROM tasks;
+                    """)
+                connection.exec_driver_sql("DROP TABLE tasks;")
+                connection.exec_driver_sql("ALTER TABLE tasks_new RENAME TO tasks;")
+                connection.exec_driver_sql("CREATE INDEX IF NOT EXISTS ix_tasks_project_id ON tasks (project_id);")
+                connection.exec_driver_sql("CREATE INDEX IF NOT EXISTS ix_tasks_sprint_id ON tasks (sprint_id);")
+                connection.exec_driver_sql("PRAGMA foreign_keys=ON;")
+        else:
+            with db.engine.begin() as connection:
+                if not has_project_id:
+                    connection.exec_driver_sql("ALTER TABLE tasks ADD COLUMN project_id INTEGER REFERENCES projects(id) ON DELETE CASCADE")
+                    connection.exec_driver_sql("UPDATE tasks SET project_id = (SELECT project_id FROM sprints WHERE sprints.id = tasks.sprint_id) WHERE project_id IS NULL AND sprint_id IS NOT NULL")
+
+
 def create_app(test_config=None):
     """Application factory.
 
@@ -242,5 +296,6 @@ def create_app(test_config=None):
         _upgrade_phase4_schema()
         _upgrade_phase7_schema()
         _upgrade_rbac_schema()
+        _upgrade_phase_a_schema()
 
     return app

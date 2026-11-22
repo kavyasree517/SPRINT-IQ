@@ -115,3 +115,30 @@ class TaskForm(FlaskForm):
 class AllocationOverrideForm(FlaskForm):
     team_member_id = SelectField("Team member", coerce=int, validators=[DataRequired()])
     confirm_override = BooleanField("Confirm skill or capacity override")
+
+
+class BacklogTaskForm(FlaskForm):
+    project_id = SelectField("Project", coerce=int, validators=[DataRequired()])
+    title = StringField("Task title", validators=[DataRequired(), Length(max=200)])
+    description = TextAreaField("Description", validators=[Optional(), Length(max=10000)])
+    required_skills = TextAreaField(
+        "Required skills",
+        validators=[Optional(), Length(max=1000)],
+        description="Separate skills with commas, semicolons, or new lines.",
+    )
+    priority = SelectField(
+        "Priority",
+        choices={
+            "low": "Low",
+            "medium": "Medium",
+            "high": "High",
+            "critical": "Critical",
+        },
+        validators=[DataRequired()],
+        default="medium",
+    )
+    estimated_hours = FloatField(
+        "Estimated effort (hours)", validators=[InputRequired(), NumberRange(min=0)], default=0
+    )
+    due_date = DateField("Deadline", validators=[Optional()])
+    submit = SubmitField("Save backlog task")
