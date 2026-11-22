@@ -1,3 +1,4 @@
+import json
 from functools import wraps
 
 from flask import (
@@ -46,6 +47,14 @@ from .risk_analysis import (
     RISK_CATEGORIES,
     RISK_SEVERITIES,
     build_risk_alerts,
+)
+from .simulation import (
+    run_scenario_1_absence,
+    run_scenario_2_scope_creep,
+    run_scenario_3_reassignment,
+    run_scenario_4_deadline_compression,
+    run_scenario_5_skill_bottleneck,
+    run_scenario_6_overtime_boost,
 )
 
 
@@ -1277,6 +1286,257 @@ def remove_task_from_sprint(task_id):
         request.referrer
         or url_for("management.sprint_planning", project_id=project.id, sprint_id=old_sprint_id)
     )
+
+
+# ─────────────────────────────────────────────────────────────
+# What-if Simulation Engine & Approval Workflow (Phase B - Module 2)
+# ─────────────────────────────────────────────────────────────
+
+@management_bp.route("/simulation")
+@management_bp.route("/projects/<int:project_id>/simulation")
+@management_required
+def simulation(project_id=None):
+    all_projects = Project.query.order_by(Project.name).all()
+    user_projects = [p for p in all_projects if can_manage_project(p)]
+
+    if not user_projects:
+        return render_template(
+            "management/simulation.html",
+            projects=[],
+            selected_project=None,
+            sprints=[],
+            selected_sprint=None,
+            members=[],
+            tasks=[],
+            scenario_id=None,
+            result=None,
+            error=None,
+        )
+
+    selected_project = None
+    proj_id = project_id or request.args.get("project_id", type=int)
+    if proj_id:
+        selected_project = db.session.get(Project, proj_id)
+        if not selected_project or not can_manage_project(selected_project):
+            abort(404)
+    else:
+        selected_project = user_projects[0]
+
+    sprints = (
+        Sprint.query.filter_by(project_id=selected_project.id)
+        .order_by(Sprint.start_date)
+        .all()
+    )
+
+    sprint_id = request.args.get("sprint_id", type=int)
+    selected_sprint = None
+    if sprint_id:
+        selected_sprint = db.session.get(Sprint, sprint_id)
+        if selected_sprint and selected_sprint.project_id != selected_project.id:
+            selected_sprint = None
+    if not selected_sprint and sprints:
+        active_or_planned = [s for s in sprints if s.status in ("active", "planned")]
+        selected_sprint = active_or_planned[0] if active_or_planned else sprints[0]
+
+    members = TeamMember.query.order_by(TeamMember.name).all()
+    sprint_tasks = (
+        Task.query.filter_by(sprint_id=selected_sprint.id).order_by(Task.id).all()
+        if selected_sprint
+        else []
+    )
+
+    scenario_id = request.args.get("scenario_id", type=int)
+    result = None
+    error = None
+
+    if selected_sprint and scenario_id:
+        try:
+            if scenario_id == 1:
+                member_id = request.args.get("member_id", type=int)
+                reduction_percent = request.args.get("reduction_percent", default=100.0, type=float)
+                if not member_id:
+                    error = "Please select a team member for the absence/reduced capacity simulation."
+                else:
+                    result = run_scenario_1_absence(
+                        selected_sprint, sprint_tasks, members, member_id, reduction_percent
+                    )
+
+            elif scenario_id == 2:
+                inflation_percent = request.args.get("inflation_percent", default=25.0, type=float)
+                task_scope = request.args.get("task_scope", default="all", type=str)
+                selected_task_id = request.args.get("task_id", type=int)
+                result = run_scenario_2_scope_creep(
+                    selected_sprint, sprint_tasks, members, inflation_percent, task_scope, selected_task_id
+                )
+
+            elif scenario_id == 3:
+                task_id = request.args.get("task_id", type=int)
+                new_member_id = request.args.get("new_member_id", type=int)
+                if not task_id or not new_member_id:
+                    error = "Please select both a task and an alternative candidate for reassignment."
+                else:
+                    result = run_scenario_3_reassignment(
+                        selected_sprint, sprint_tasks, members, task_id, new_member_id
+                    )
+
+            elif scenario_id == 4:
+                task_id = request.args.get("task_id", type=int)
+                days_compressed = request.args.get("days_compressed", default=2, type=int)
+                if not task_id:
+                    error = "Please select a task for deadline compression."
+                else:
+                    result = run_scenario_4_deadline_compression(
+                        selected_sprint, sprint_tasks, members, task_id, days_compressed
+                    )
+
+            elif scenario_id == 5:
+                member_id = request.args.get("member_id", type=int)
+                new_skill = request.args.get("new_skill", default="", type=str).strip()
+                if not member_id or not new_skill:
+                    error = "Please select a team member and enter a skill to add."
+                else:
+                    result = run_scenario_5_skill_bottleneck(
+                        selected_sprint, sprint_tasks, members, member_id, new_skill
+                    )
+
+            elif scenario_id == 6:
+                boost_percent = request.args.get("boost_percent", default=15.0, type=float)
+                target_member_id = request.args.get("target_member_id", type=int)
+                result = run_scenario_6_overtime_boost(
+                    selected_sprint, sprint_tasks, members, boost_percent, target_member_id
+                )
+            else:
+                error = "Invalid simulation scenario."
+
+        except Exception as e:
+            error = str(e)
+
+    return render_template(
+        "management/simulation.html",
+        projects=user_projects,
+        selected_project=selected_project,
+        sprints=sprints,
+        selected_sprint=selected_sprint,
+        members=members,
+        tasks=sprint_tasks,
+        scenario_id=scenario_id,
+        result=result,
+        error=error,
+    )
+
+
+@management_bp.route("/simulation/apply", methods=["POST"])
+@management_required
+def apply_simulation():
+    """
+    Decision and Approval Workflow:
+    Applies the simulated changes to live database records only upon explicit PM approval.
+    """
+    sprint_id = request.form.get("sprint_id", type=int)
+    scenario_id = request.form.get("scenario_id", type=int)
+    action_type = request.form.get("action_type", type=str)
+
+    if not sprint_id or not scenario_id:
+        abort(400, description="Sprint ID and Scenario ID are required.")
+
+    sprint = get_sprint_or_404(sprint_id)
+    check_project_permission(sprint.project)
+
+    audit_details = f"Approved and applied What-if Simulation Scenario {scenario_id} for sprint '{sprint.name}': "
+
+    if action_type == "update_member_capacity":
+        member_id = request.form.get("member_id", type=int)
+        new_hours = request.form.get("new_available_hours", type=float)
+        member = db.session.get(TeamMember, member_id)
+        if not member:
+            abort(404, description="Team member not found.")
+        old_hours = member.available_hours
+        member.available_hours = new_hours
+        audit_details += f"Updated {member.name} available hours from {old_hours}h to {new_hours}h."
+
+    elif action_type == "update_task_effort":
+        task_updates_json = request.form.get("task_updates_json", type=str)
+        if not task_updates_json:
+            abort(400, description="Missing task updates data.")
+        task_updates = json.loads(task_updates_json)
+        updated_titles = []
+        for item in task_updates:
+            for task_id_str, new_hours in item.items():
+                task = db.session.get(Task, int(task_id_str))
+                if task and task.sprint_id == sprint.id:
+                    task.estimated_hours = float(new_hours)
+                    for a in task.assignments:
+                        a.assigned_hours = float(new_hours)
+                    updated_titles.append(f"{task.title} ({new_hours}h)")
+        audit_details += f"Updated effort for {len(updated_titles)} task(s): {', '.join(updated_titles)}."
+
+    elif action_type == "reassign_task":
+        task_id = request.form.get("task_id", type=int)
+        new_member_id = request.form.get("new_member_id", type=int)
+        assigned_hours = request.form.get("assigned_hours", type=float)
+        task = db.session.get(Task, task_id)
+        new_member = db.session.get(TeamMember, new_member_id)
+        if not task or not new_member or task.sprint_id != sprint.id:
+            abort(404, description="Task or member not found in this sprint.")
+        for a in list(task.assignments):
+            db.session.delete(a)
+        new_assignment = TaskAssignment(
+            task=task,
+            team_member=new_member,
+            assigned_hours=assigned_hours or task.estimated_hours,
+        )
+        db.session.add(new_assignment)
+        audit_details += f"Reassigned task '{task.title}' to {new_member.name}."
+
+    elif action_type == "update_due_date":
+        task_id = request.form.get("task_id", type=int)
+        new_due_date_str = request.form.get("new_due_date", type=str)
+        task = db.session.get(Task, task_id)
+        if not task or task.sprint_id != sprint.id:
+            abort(404, description="Task not found in this sprint.")
+        old_due = task.due_date
+        task.due_date = date.fromisoformat(new_due_date_str)
+        audit_details += f"Compressed deadline for '{task.title}' from {old_due} to {task.due_date}."
+
+    elif action_type == "add_member_skill":
+        member_id = request.form.get("member_id", type=int)
+        new_skills = request.form.get("new_skills", type=str)
+        member = db.session.get(TeamMember, member_id)
+        if not member:
+            abort(404, description="Team member not found.")
+        member.skills = new_skills
+        audit_details += f"Updated {member.name} skills to '{new_skills}'."
+
+    elif action_type == "boost_member_capacity":
+        boost_updates_json = request.form.get("boost_updates_json", type=str)
+        if not boost_updates_json:
+            abort(400, description="Missing boost updates data.")
+        boost_updates = json.loads(boost_updates_json)
+        boosted_names = []
+        for item in boost_updates:
+            for member_id_str, new_hours in item.items():
+                member = db.session.get(TeamMember, int(member_id_str))
+                if member:
+                    member.available_hours = float(new_hours)
+                    boosted_names.append(f"{member.name} ({new_hours}h)")
+        audit_details += f"Boosted capacity for {len(boosted_names)} member(s): {', '.join(boosted_names)}."
+
+    else:
+        abort(400, description=f"Unsupported simulation action: {action_type}")
+
+    db.session.commit()
+    AuditLog.log(
+        action="simulation_applied",
+        entity_type="Sprint",
+        entity_id=sprint.id,
+        user=current_user,
+        project_id=sprint.project_id,
+        details=audit_details,
+        ip_address=get_client_ip(),
+    )
+
+    flash("Simulation approved and changes applied successfully to live records.", "success")
+    return redirect(url_for("management.simulation", project_id=sprint.project_id, sprint_id=sprint.id, scenario_id=scenario_id))
 
 
 

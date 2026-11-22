@@ -1,0 +1,624 @@
+{% extends "base.html" %}
+
+{% block title %}What-if Simulation — SprintIQ{% endblock %}
+{% block page_title %}What-if Simulation Engine{% endblock %}
+
+{% block content %}
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-3 page-header">
+  <div>
+    <h1>What-if Simulation Engine</h1>
+    <p>Simulate agile changes, forecast capacity bottlenecks, and compare scenarios before committing to live plans.</p>
+  </div>
+  <div class="d-flex flex-wrap gap-2">
+    {% if selected_sprint %}
+      <a class="btn btn-outline-primary" href="{{ url_for('management.allocations') }}?sprint_id={{ selected_sprint.id }}">
+        <i class="bi bi-person-check me-1"></i>Allocations
+      </a>
+      <a class="btn btn-outline-primary" href="{{ url_for('management.sprint_planning', project_id=selected_project.id, sprint_id=selected_sprint.id) }}">
+        <i class="bi bi-calendar2-range me-1"></i>Sprint Planning
+      </a>
+    {% endif %}
+  </div>
+</div>
+
+{% if error %}
+  <div class="alert alert-danger alert-dismissible fade show" role="alert">
+    <i class="bi bi-exclamation-triangle-fill me-2"></i>{{ error }}
+    <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
+  </div>
+{% endif %}
+
+{% if projects %}
+  <!-- Control Panel Card -->
+  <div class="card p-3 mb-4 shadow-sm">
+    <form method="get" action="{{ url_for('management.simulation') }}" id="simulation-form">
+      <div class="row g-3">
+        <!-- Project Selector -->
+        <div class="col-12 col-md-4">
+          <label class="form-label small text-muted mb-1" for="sim-project">
+            <i class="bi bi-folder2 me-1"></i>Project
+          </label>
+          <select id="sim-project" name="project_id" class="form-select" onchange="window.location.href='{{ url_for('management.simulation') }}?project_id=' + this.value;">
+            {% for p in projects %}
+              <option value="{{ p.id }}" {% if selected_project and p.id == selected_project.id %}selected{% endif %}>
+                {{ p.name }} ({{ p.status | title }})
+              </option>
+            {% endfor %}
+          </select>
+        </div>
+
+        <!-- Sprint Selector -->
+        <div class="col-12 col-md-4">
+          <label class="form-label small text-muted mb-1" for="sim-sprint">
+            <i class="bi bi-lightning-charge me-1"></i>Sprint
+          </label>
+          {% if sprints %}
+            <select id="sim-sprint" name="sprint_id" class="form-select" onchange="window.location.href='{{ url_for('management.simulation', project_id=selected_project.id) }}&sprint_id=' + this.value;">
+              {% for s in sprints %}
+                <option value="{{ s.id }}" {% if selected_sprint and s.id == selected_sprint.id %}selected{% endif %}>
+                  {{ s.name }} ({{ s.status | title }})
+                </option>
+              {% endfor %}
+            </select>
+          {% else %}
+            <div class="form-control text-muted bg-light">No sprints available</div>
+          {% endif %}
+        </div>
+
+        <!-- Scenario Selector -->
+        <div class="col-12 col-md-4">
+          <label class="form-label small text-muted mb-1" for="sim-scenario">
+            <i class="bi bi-sliders me-1"></i>What-if Scenario
+          </label>
+          <select id="sim-scenario" name="scenario_id" class="form-select" onchange="document.getElementById('simulation-form').submit();">
+            <option value="">Select a What-if scenario…</option>
+            <option value="1" {% if scenario_id == 1 %}selected{% endif %}>1. Member Absence / Reduced Capacity</option>
+            <option value="2" {% if scenario_id == 2 %}selected{% endif %}>2. Scope Creep / Task Effort Inflation</option>
+            <option value="3" {% if scenario_id == 3 %}selected{% endif %}>3. Candidate Reassignment / Swapping</option>
+            <option value="4" {% if scenario_id == 4 %}selected{% endif %}>4. Deadline Compression</option>
+            <option value="5" {% if scenario_id == 5 %}selected{% endif %}>5. Skill Bottleneck / Cross-Skilling</option>
+            <option value="6" {% if scenario_id == 6 %}selected{% endif %}>6. Sprint Capacity / Overtime Boost</option>
+          </select>
+        </div>
+      </div>
+
+      <!-- Scenario-Specific Parameter Inputs -->
+      {% if scenario_id and selected_sprint %}
+        <hr class="my-3">
+        <div class="p-3 bg-light rounded border">
+          <h6 class="fw-bold mb-3 text-primary">
+            <i class="bi bi-gear-fill me-1"></i>Scenario Configuration
+          </h6>
+
+          {% if scenario_id == 1 %}
+            <!-- Scenario 1: Absence / Reduced Capacity -->
+            <div class="row g-3 align-items-end">
+              <div class="col-12 col-md-6">
+                <label class="form-label small" for="sc1-member">Select Team Member</label>
+                <select name="member_id" id="sc1-member" class="form-select" required>
+                  <option value="">Choose team member…</option>
+                  {% for m in members %}
+                    <option value="{{ m.id }}" {% if request.args.get('member_id')|int == m.id %}selected{% endif %}>
+                      {{ m.name }} ({{ m.available_hours }}h available, {{ m.skills }})
+                    </option>
+                  {% endfor %}
+                </select>
+              </div>
+              <div class="col-12 col-md-4">
+                <label class="form-label small" for="sc1-reduction">Capacity Reduction</label>
+                <select name="reduction_percent" id="sc1-reduction" class="form-select">
+                  <option value="100" {% if request.args.get('reduction_percent', '100') == '100' %}selected{% endif %}>100% — Complete Absence (Leave)</option>
+                  <option value="50" {% if request.args.get('reduction_percent') == '50' %}selected{% endif %}>50% — Part-time / Half capacity</option>
+                  <option value="25" {% if request.args.get('reduction_percent') == '25' %}selected{% endif %}>25% — Minor reduction</option>
+                  <option value="75" {% if request.args.get('reduction_percent') == '75' %}selected{% endif %}>75% — Heavy reduction</option>
+                </select>
+              </div>
+              <div class="col-12 col-md-2">
+                <button type="submit" class="btn btn-primary w-100">
+                  <i class="bi bi-play-fill me-1"></i>Simulate
+                </button>
+              </div>
+            </div>
+
+          {% elif scenario_id == 2 %}
+            <!-- Scenario 2: Scope Creep -->
+            <div class="row g-3 align-items-end">
+              <div class="col-12 col-md-4">
+                <label class="form-label small" for="sc2-scope">Task Scope</label>
+                <select name="task_scope" id="sc2-scope" class="form-select" onchange="toggleTaskSelector(this.value);">
+                  <option value="all" {% if request.args.get('task_scope', 'all') == 'all' %}selected{% endif %}>All Sprint Tasks</option>
+                  <option value="critical" {% if request.args.get('task_scope') == 'critical' %}selected{% endif %}>Critical & High Priority Tasks Only</option>
+                  <option value="selected" {% if request.args.get('task_scope') == 'selected' %}selected{% endif %}>Specific Single Task</option>
+                </select>
+              </div>
+              <div class="col-12 col-md-3">
+                <label class="form-label small" for="sc2-inflation">Effort Inflation</label>
+                <select name="inflation_percent" id="sc2-inflation" class="form-select">
+                  <option value="25" {% if request.args.get('inflation_percent', '25') == '25' %}selected{% endif %}>+25% Effort Inflation</option>
+                  <option value="50" {% if request.args.get('inflation_percent') == '50' %}selected{% endif %}>+50% Effort Inflation</option>
+                  <option value="75" {% if request.args.get('inflation_percent') == '75' %}selected{% endif %}>+75% Effort Inflation</option>
+                  <option value="100" {% if request.args.get('inflation_percent') == '100' %}selected{% endif %}>+100% (Effort Doubled)</option>
+                </select>
+              </div>
+              <div class="col-12 col-md-3" id="single-task-container" style="{% if request.args.get('task_scope') != 'selected' %}display:none;{% endif %}">
+                <label class="form-label small" for="sc2-task">Select Task</label>
+                <select name="task_id" id="sc2-task" class="form-select">
+                  {% for t in tasks %}
+                    <option value="{{ t.id }}" {% if request.args.get('task_id')|int == t.id %}selected{% endif %}>
+                      {{ t.title }} ({{ t.estimated_hours }}h)
+                    </option>
+                  {% endfor %}
+                </select>
+              </div>
+              <div class="col-12 col-md-2">
+                <button type="submit" class="btn btn-primary w-100">
+                  <i class="bi bi-play-fill me-1"></i>Simulate
+                </button>
+              </div>
+            </div>
+
+          {% elif scenario_id == 3 %}
+            <!-- Scenario 3: Candidate Reassignment -->
+            <div class="row g-3 align-items-end">
+              <div class="col-12 col-md-5">
+                <label class="form-label small" for="sc3-task">Select Task to Reassign</label>
+                <select name="task_id" id="sc3-task" class="form-select" required>
+                  <option value="">Choose task…</option>
+                  {% for t in tasks %}
+                    {% set cur_assignee = t.assignments[0].team_member.name if t.assignments else 'Unassigned' %}
+                    <option value="{{ t.id }}" {% if request.args.get('task_id')|int == t.id %}selected{% endif %}>
+                      {{ t.title }} ({{ t.estimated_hours }}h, Assignee: {{ cur_assignee }})
+                    </option>
+                  {% endfor %}
+                </select>
+              </div>
+              <div class="col-12 col-md-5">
+                <label class="form-label small" for="sc3-member">Alternative Candidate</label>
+                <select name="new_member_id" id="sc3-member" class="form-select" required>
+                  <option value="">Choose alternative member…</option>
+                  {% for m in members %}
+                    <option value="{{ m.id }}" {% if request.args.get('new_member_id')|int == m.id %}selected{% endif %}>
+                      {{ m.name }} (Skills: {{ m.skills or 'None' }})
+                    </option>
+                  {% endfor %}
+                </select>
+              </div>
+              <div class="col-12 col-md-2">
+                <button type="submit" class="btn btn-primary w-100">
+                  <i class="bi bi-play-fill me-1"></i>Simulate
+                </button>
+              </div>
+            </div>
+
+          {% elif scenario_id == 4 %}
+            <!-- Scenario 4: Deadline Compression -->
+            <div class="row g-3 align-items-end">
+              <div class="col-12 col-md-6">
+                <label class="form-label small" for="sc4-task">Select Task</label>
+                <select name="task_id" id="sc4-task" class="form-select" required>
+                  <option value="">Choose task with deadline…</option>
+                  {% for t in tasks %}
+                    <option value="{{ t.id }}" {% if request.args.get('task_id')|int == t.id %}selected{% endif %}>
+                      {{ t.title }} (Due: {{ t.due_date or 'No deadline' }})
+                    </option>
+                  {% endfor %}
+                </select>
+              </div>
+              <div class="col-12 col-md-4">
+                <label class="form-label small" for="sc4-days">Days to Advance</label>
+                <select name="days_compressed" id="sc4-days" class="form-select">
+                  <option value="2" {% if request.args.get('days_compressed', '2') == '2' %}selected{% endif %}>2 Days Earlier</option>
+                  <option value="3" {% if request.args.get('days_compressed') == '3' %}selected{% endif %}>3 Days Earlier</option>
+                  <option value="4" {% if request.args.get('days_compressed') == '4' %}selected{% endif %}>4 Days Earlier</option>
+                  <option value="5" {% if request.args.get('days_compressed') == '5' %}selected{% endif %}>5 Days Earlier</option>
+                </select>
+              </div>
+              <div class="col-12 col-md-2">
+                <button type="submit" class="btn btn-primary w-100">
+                  <i class="bi bi-play-fill me-1"></i>Simulate
+                </button>
+              </div>
+            </div>
+
+          {% elif scenario_id == 5 %}
+            <!-- Scenario 5: Cross-Skilling -->
+            <div class="row g-3 align-items-end">
+              <div class="col-12 col-md-5">
+                <label class="form-label small" for="sc5-member">Team Member</label>
+                <select name="member_id" id="sc5-member" class="form-select" required>
+                  <option value="">Choose team member…</option>
+                  {% for m in members %}
+                    <option value="{{ m.id }}" {% if request.args.get('member_id')|int == m.id %}selected{% endif %}>
+                      {{ m.name }} (Current skills: {{ m.skills or 'None' }})
+                    </option>
+                  {% endfor %}
+                </select>
+              </div>
+              <div class="col-12 col-md-5">
+                <label class="form-label small" for="sc5-skill">New Skill to Acquire</label>
+                <input type="text" name="new_skill" id="sc5-skill" class="form-control"
+                       placeholder="e.g. Python, Docker, Kubernetes, React"
+                       value="{{ request.args.get('new_skill', '') }}" required>
+              </div>
+              <div class="col-12 col-md-2">
+                <button type="submit" class="btn btn-primary w-100">
+                  <i class="bi bi-play-fill me-1"></i>Simulate
+                </button>
+              </div>
+            </div>
+
+          {% elif scenario_id == 6 %}
+            <!-- Scenario 6: Overtime Boost -->
+            <div class="row g-3 align-items-end">
+              <div class="col-12 col-md-5">
+                <label class="form-label small" for="sc6-boost">Overtime / Capacity Increase</label>
+                <select name="boost_percent" id="sc6-boost" class="form-select">
+                  <option value="10" {% if request.args.get('boost_percent') == '10' %}selected{% endif %}>+10% Additional Hours</option>
+                  <option value="15" {% if request.args.get('boost_percent', '15') == '15' %}selected{% endif %}>+15% Additional Hours</option>
+                  <option value="20" {% if request.args.get('boost_percent') == '20' %}selected{% endif %}>+20% Additional Hours</option>
+                </select>
+              </div>
+              <div class="col-12 col-md-5">
+                <label class="form-label small" for="sc6-target">Target Members</label>
+                <select name="target_member_id" id="sc6-target" class="form-select">
+                  <option value="">All Team Members</option>
+                  {% for m in members %}
+                    <option value="{{ m.id }}" {% if request.args.get('target_member_id')|int == m.id %}selected{% endif %}>
+                      {{ m.name }} Only (Current: {{ m.available_hours }}h)
+                    </option>
+                  {% endfor %}
+                </select>
+              </div>
+              <div class="col-12 col-md-2">
+                <button type="submit" class="btn btn-primary w-100">
+                  <i class="bi bi-play-fill me-1"></i>Simulate
+                </button>
+              </div>
+            </div>
+          {% endif %}
+        </div>
+      {% endif %}
+    </form>
+  </div>
+
+  <!-- SIMULATION RESULT & COMPARISON VIEW -->
+  {% if result %}
+    <div class="card p-4 mb-4 shadow-sm border-start border-4 border-{{ result.comparison.verdict_badge }}">
+      <!-- Header & Verdict Banner -->
+      <div class="d-flex flex-wrap justify-content-between align-items-start gap-3 mb-3">
+        <div>
+          <div class="d-flex align-items-center gap-2 mb-1">
+            <span class="badge text-bg-{{ result.comparison.verdict_badge }} text-uppercase px-2 py-1">
+              Verdict: {{ result.comparison.verdict }}
+            </span>
+            <span class="text-muted small">Simulation Scenario {{ result.scenario_id }}</span>
+          </div>
+          <h2 class="h4 mb-1 fw-bold">{{ result.scenario_name }}</h2>
+          <p class="text-muted mb-0">{{ result.summary }}</p>
+        </div>
+
+        <!-- Decision & Approval Workflow Actions -->
+        {% if result.can_apply %}
+          <div class="d-flex flex-wrap gap-2 align-items-center">
+            <form method="post" action="{{ url_for('management.apply_simulation') }}"
+                  onsubmit="return confirm('Apply and save these simulated changes to the live database?');">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+              <input type="hidden" name="sprint_id" value="{{ selected_sprint.id }}">
+              <input type="hidden" name="scenario_id" value="{{ result.scenario_id }}">
+              <input type="hidden" name="action_type" value="{{ result.actionable_data.type }}">
+
+              {% if result.actionable_data.type == 'update_member_capacity' %}
+                <input type="hidden" name="member_id" value="{{ result.actionable_data.member_id }}">
+                <input type="hidden" name="new_available_hours" value="{{ result.actionable_data.new_available_hours }}">
+              {% elif result.actionable_data.type == 'update_task_effort' %}
+                <input type="hidden" name="task_updates_json" value='{{ result.actionable_data.updates | tojson }}'>
+              {% elif result.actionable_data.type == 'reassign_task' %}
+                <input type="hidden" name="task_id" value="{{ result.actionable_data.task_id }}">
+                <input type="hidden" name="new_member_id" value="{{ result.actionable_data.new_member_id }}">
+                <input type="hidden" name="assigned_hours" value="{{ result.actionable_data.assigned_hours }}">
+              {% elif result.actionable_data.type == 'update_due_date' %}
+                <input type="hidden" name="task_id" value="{{ result.actionable_data.task_id }}">
+                <input type="hidden" name="new_due_date" value="{{ result.actionable_data.new_due_date }}">
+              {% elif result.actionable_data.type == 'add_member_skill' %}
+                <input type="hidden" name="member_id" value="{{ result.actionable_data.member_id }}">
+                <input type="hidden" name="new_skills" value="{{ result.actionable_data.new_skills }}">
+              {% elif result.actionable_data.type == 'boost_member_capacity' %}
+                <input type="hidden" name="boost_updates_json" value='{{ result.actionable_data.updates | tojson }}'>
+              {% endif %}
+
+              <button type="submit" class="btn btn-success fw-semibold">
+                <i class="bi bi-check-circle me-1"></i>Approve & Apply Live
+              </button>
+            </form>
+            <a class="btn btn-outline-secondary" href="{{ url_for('management.simulation', project_id=selected_project.id, sprint_id=selected_sprint.id) }}">
+              <i class="bi bi-x-circle me-1"></i>Cancel Preview
+            </a>
+          </div>
+        {% endif %}
+      </div>
+
+      <div class="alert alert-light border small text-muted mb-4">
+        <i class="bi bi-shield-lock me-1 text-primary"></i>
+        <strong>Isolated In-Memory Preview:</strong> Live database records remain untouched. Changes are only applied if explicitly approved above.
+      </div>
+
+      <!-- Before-and-After KPI Grid -->
+      <div class="row g-3 mb-4">
+        <div class="col-6 col-md-3">
+          <div class="card p-3 h-100 bg-light border">
+            <span class="small text-muted mb-1">Total Capacity</span>
+            <div class="d-flex align-items-baseline gap-2">
+              <span class="fs-4 fw-bold">{{ "%.1f"|format(result.simulated.total_capacity) }}h</span>
+              <small class="text-muted">(was {{ "%.1f"|format(result.baseline.total_capacity) }}h)</small>
+            </div>
+            <span class="small {% if result.comparison.capacity_diff > 0 %}text-success{% elif result.comparison.capacity_diff < 0 %}text-danger{% else %}text-muted{% endif %} mt-1">
+              {% if result.comparison.capacity_diff > 0 %}+{% endif %}{{ result.comparison.capacity_diff }}h delta
+            </span>
+          </div>
+        </div>
+
+        <div class="col-6 col-md-3">
+          <div class="card p-3 h-100 bg-light border">
+            <span class="small text-muted mb-1">Total Allocated</span>
+            <div class="d-flex align-items-baseline gap-2">
+              <span class="fs-4 fw-bold">{{ "%.1f"|format(result.simulated.total_allocated) }}h</span>
+              <small class="text-muted">(was {{ "%.1f"|format(result.baseline.total_allocated) }}h)</small>
+            </div>
+            <span class="small {% if result.comparison.allocated_diff > 0 %}text-warning{% elif result.comparison.allocated_diff < 0 %}text-info{% else %}text-muted{% endif %} mt-1">
+              {% if result.comparison.allocated_diff > 0 %}+{% endif %}{{ result.comparison.allocated_diff }}h delta
+            </span>
+          </div>
+        </div>
+
+        <div class="col-6 col-md-3">
+          <div class="card p-3 h-100 bg-light border">
+            <span class="small text-muted mb-1">Overall Utilization</span>
+            <div class="d-flex align-items-baseline gap-2">
+              <span class="fs-4 fw-bold">{{ "%.1f"|format(result.simulated.overall_utilization) }}%</span>
+              <small class="text-muted">(was {{ "%.1f"|format(result.baseline.overall_utilization) }}%)</small>
+            </div>
+            <span class="small {% if result.simulated.overall_utilization > 100 %}text-danger{% else %}text-success{% endif %} mt-1">
+              {{ result.comparison.utilization_diff }}% delta
+            </span>
+          </div>
+        </div>
+
+        <div class="col-6 col-md-3">
+          <div class="card p-3 h-100 bg-light border">
+            <span class="small text-muted mb-1">Overloaded Members</span>
+            <div class="d-flex align-items-baseline gap-2">
+              <span class="fs-4 fw-bold {% if result.simulated.overloaded_count > 0 %}text-danger{% else %}text-success{% endif %}">
+                {{ result.simulated.overloaded_count }}
+              </span>
+              <small class="text-muted">(was {{ result.baseline.overloaded_count }})</small>
+            </div>
+            <span class="small {% if result.comparison.overload_diff > 0 %}text-danger{% elif result.comparison.overload_diff < 0 %}text-success{% else %}text-muted{% endif %} mt-1">
+              {% if result.comparison.overload_diff > 0 %}+{% endif %}{{ result.comparison.overload_diff }} overloaded
+            </span>
+          </div>
+        </div>
+      </div>
+
+      <!-- SCENARIO 3 DEEP-DIVE: Candidate Score & Formula Breakdown -->
+      {% if result.scenario_id == 3 and result.parameters.new_candidate_score %}
+        <div class="card p-3 mb-4 border-primary">
+          <h5 class="h6 fw-bold text-primary mb-3">
+            <i class="bi bi-award-fill me-1"></i>Candidate Allocation Score Comparison (Formula Preserved)
+          </h5>
+          <div class="table-responsive">
+            <table class="table table-sm table-bordered align-middle mb-0">
+              <thead class="table-light">
+                <tr>
+                  <th>Candidate</th>
+                  <th>Skill Match (40%)</th>
+                  <th>Capacity (30%)</th>
+                  <th>Availability (20%)</th>
+                  <th>Priority Suitability (10%)</th>
+                  <th class="table-primary text-center">Total Score (100%)</th>
+                  <th>Eligibility</th>
+                </tr>
+              </thead>
+              <tbody>
+                {% if result.parameters.current_candidate_score %}
+                  {% set cs = result.parameters.current_candidate_score %}
+                  <tr>
+                    <td><strong>{{ result.parameters.current_assignee_name }}</strong> (Current)</td>
+                    <td>{{ cs.skill_match }}%</td>
+                    <td>{{ cs.capacity_score }}%</td>
+                    <td>{{ cs.availability_score }}%</td>
+                    <td>{{ cs.priority_suitability }}%</td>
+                    <td class="table-light text-center fw-bold">{{ cs.score }}</td>
+                    <td>
+                      {% if cs.eligible %}
+                        <span class="badge text-bg-success">Eligible</span>
+                      {% else %}
+                        <span class="badge text-bg-danger">Ineligible</span>
+                      {% endif %}
+                    </td>
+                  </tr>
+                {% endif %}
+                {% set ns = result.parameters.new_candidate_score %}
+                <tr class="table-active">
+                  <td><strong>{{ result.parameters.new_member_name }}</strong> (Alternative)</td>
+                  <td>{{ ns.skill_match }}%</td>
+                  <td>{{ ns.capacity_score }}%</td>
+                  <td>{{ ns.availability_score }}%</td>
+                  <td>{{ ns.priority_suitability }}%</td>
+                  <td class="table-primary text-center fw-bold fs-6">{{ ns.score }}</td>
+                  <td>
+                    {% if ns.eligible %}
+                      <span class="badge text-bg-success">Eligible</span>
+                    {% else %}
+                      <span class="badge text-bg-danger" title="{{ ns.ineligibility_reasons | join(', ') }}">
+                        Ineligible
+                      </span>
+                    {% endif %}
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <small class="text-muted mt-2 d-block">
+            Score = 0.40 × Skill Match + 0.30 × Capacity Score + 0.20 × Availability Score + 0.10 × Priority Suitability.
+          </small>
+        </div>
+      {% endif %}
+
+      <!-- SCENARIO 5 DEEP-DIVE: Resolved Skill Bottlenecks -->
+      {% if result.scenario_id == 5 and result.parameters.improved_tasks %}
+        <div class="card p-3 mb-4 border-success">
+          <h5 class="h6 fw-bold text-success mb-2">
+            <i class="bi bi-lightbulb-fill me-1"></i>Tasks With Improved Suitability / Eligibility
+          </h5>
+          <div class="table-responsive">
+            <table class="table table-sm table-hover align-middle mb-0">
+              <thead class="table-light">
+                <tr>
+                  <th>Task Title</th>
+                  <th>Required Skills</th>
+                  <th>Previous Score</th>
+                  <th>Simulated Score</th>
+                  <th>Impact</th>
+                </tr>
+              </thead>
+              <tbody>
+                {% for it in result.parameters.improved_tasks %}
+                  <tr>
+                    <td class="fw-semibold">{{ it.title }}</td>
+                    <td><span class="badge text-bg-light border">{{ it.required_skills }}</span></td>
+                    <td>{{ it.old_score }}/100</td>
+                    <td class="fw-bold text-success">{{ it.new_score }}/100</td>
+                    <td>
+                      {% if it.became_eligible %}
+                        <span class="badge text-bg-success">Bottleneck Resolved (Now Eligible)</span>
+                      {% else %}
+                        <span class="badge text-bg-info">Score Improved</span>
+                      {% endif %}
+                    </td>
+                  </tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      {% endif %}
+
+      <!-- Workload Balancing Distribution Table -->
+      <h5 class="h6 fw-bold mb-3">
+        <i class="bi bi-bar-chart-steps me-1"></i>Team Workload & Utilization Distribution (Before vs After)
+      </h5>
+      <div class="table-responsive mb-4">
+        <table class="table table-hover align-middle mb-0">
+          <thead class="table-light">
+            <tr>
+              <th>Team Member</th>
+              <th colspan="2" class="text-center border-end">Current Plan (Baseline)</th>
+              <th colspan="2" class="text-center border-end">Simulated Plan</th>
+              <th class="text-center">Utilization Delta</th>
+            </tr>
+            <tr class="small text-muted">
+              <th></th>
+              <th>Allocated / Capacity</th>
+              <th class="border-end">Utilization</th>
+              <th>Allocated / Capacity</th>
+              <th class="border-end">Utilization</th>
+              <th class="text-center">Change</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for diff in result.comparison.member_diffs %}
+              <tr>
+                <td class="fw-semibold">{{ diff.name }}</td>
+                <td>{{ "%.1f"|format(diff.base_allocated) }}h / {{ "%.1f"|format(diff.base_capacity) }}h</td>
+                <td class="border-end">
+                  <span class="badge {% if diff.base_class == 'overloaded' %}text-bg-danger{% elif diff.base_class == 'balanced' %}text-bg-success{% else %}text-bg-warning{% endif %}">
+                    {{ "%.1f"|format(diff.base_utilization) }}%
+                  </span>
+                </td>
+                <td>{{ "%.1f"|format(diff.sim_allocated) }}h / {{ "%.1f"|format(diff.sim_capacity) }}h</td>
+                <td class="border-end">
+                  <span class="badge {% if diff.sim_class == 'overloaded' %}text-bg-danger{% elif diff.sim_class == 'balanced' %}text-bg-success{% else %}text-bg-warning{% endif %}">
+                    {{ "%.1f"|format(diff.sim_utilization) }}%
+                  </span>
+                </td>
+                <td class="text-center">
+                  {% if diff.utilization_delta > 0 %}
+                    <span class="text-danger fw-semibold">+{{ diff.utilization_delta }}%</span>
+                  {% elif diff.utilization_delta < 0 %}
+                    <span class="text-success fw-semibold">{{ diff.utilization_delta }}%</span>
+                  {% else %}
+                    <span class="text-muted">0%</span>
+                  {% endif %}
+                </td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+
+      <!-- Risk Alerts Impact -->
+      <div class="row g-3">
+        <!-- New Risks Introduced -->
+        <div class="col-12 col-md-6">
+          <div class="card p-3 h-100 border-danger">
+            <h6 class="fw-bold text-danger mb-2">
+              <i class="bi bi-exclamation-octagon-fill me-1"></i>New Risks Introduced ({{ result.comparison.new_risks | length }})
+            </h6>
+            {% if result.comparison.new_risks %}
+              <ul class="list-group list-group-flush small">
+                {% for r in result.comparison.new_risks %}
+                  <li class="list-group-item px-0 py-2">
+                    <span class="badge text-bg-danger me-1">{{ r.severity }}</span>
+                    <strong>{{ r.risk_label }}:</strong> {{ r.description }}
+                  </li>
+                {% endfor %}
+              </ul>
+            {% else %}
+              <p class="small text-muted mb-0">No new risks introduced by this scenario.</p>
+            {% endif %}
+          </div>
+        </div>
+
+        <!-- Risks Resolved -->
+        <div class="col-12 col-md-6">
+          <div class="card p-3 h-100 border-success">
+            <h6 class="fw-bold text-success mb-2">
+              <i class="bi bi-check-circle-fill me-1"></i>Risks Resolved / Mitigated ({{ result.comparison.resolved_risks | length }})
+            </h6>
+            {% if result.comparison.resolved_risks %}
+              <ul class="list-group list-group-flush small">
+                {% for r in result.comparison.resolved_risks %}
+                  <li class="list-group-item px-0 py-2">
+                    <span class="badge text-bg-success me-1">RESOLVED</span>
+                    <strong>{{ r.risk_label }}:</strong> {{ r.description }}
+                  </li>
+                {% endfor %}
+              </ul>
+            {% else %}
+              <p class="small text-muted mb-0">No existing risks were resolved by this scenario.</p>
+            {% endif %}
+          </div>
+        </div>
+      </div>
+    </div>
+  {% endif %}
+
+{% else %}
+  <div class="card p-5 text-center">
+    <div class="empty-state">
+      <i class="bi bi-folder-x empty-state-icon text-muted" style="font-size: 3rem;"></i>
+      <h3 class="mt-3">No Accessible Projects</h3>
+      <p class="text-muted">You do not have access to any projects to run simulations.</p>
+    </div>
+  </div>
+{% endif %}
+
+<script>
+function toggleTaskSelector(scope) {
+  const container = document.getElementById('single-task-container');
+  if (container) {
+    container.style.display = (scope === 'selected') ? 'block' : 'none';
+  }
+}
+</script>
+{% endblock %}
