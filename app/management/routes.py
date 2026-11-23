@@ -1,8 +1,10 @@
+from datetime import datetime
 import json
 from functools import wraps
 
 from flask import (
     Blueprint,
+    Response,
     abort,
     current_app,
     flash,
@@ -34,6 +36,15 @@ from .allocation import (
     member_workload,
     ranked_recommendations,
     skill_match_score,
+)
+from .analytics import (
+    calculate_deadline_adherence,
+    calculate_planning_efficiency,
+    calculate_task_health,
+    calculate_velocity_and_trends,
+    calculate_workload_balance,
+    generate_csv_report,
+    generate_pdf_report,
 )
 from .forms import (
     AllocationOverrideForm,
@@ -968,8 +979,21 @@ def update_task_status(task_id):
     if not can_change_task_status(task):
         abort(403)
 
+    old_status = task.status
     task.status = status
     db.session.commit()
+
+    proj = task.parent_project
+    AuditLog.log(
+        action="task_completed" if status == "done" else "task_status_updated",
+        entity_type="Task",
+        entity_id=task.id,
+        user=current_user,
+        project_id=proj.id if proj else None,
+        details=f"Status changed from {old_status} to {status}",
+        ip_address=get_client_ip(),
+    )
+
     if request.headers.get("X-Requested-With") == "XMLHttpRequest" or request.is_json:
         return jsonify({"status": "success", "task_id": task.id, "new_status": status})
     flash("Task status updated.", "success")
@@ -1655,29 +1679,33 @@ def risk_dashboard():
     )
 
 
-# ── Analytics route ──────────────────────────────────────────
-@management_bp.route("/analytics")
-@management_required
-def analytics():
-    """Analytics page with sprint burndown, utilization, and task stats."""
-    project_id = request.args.get("project_id", type=int)
-    sprint_id = request.args.get("sprint_id", type=int)
-
-    if current_user.role == "administrator":
+# ── Analytics & Reporting (Phase C - Module 3) ────────────────
+def _prepare_analytics_dataset(user, project_id=None, sprint_id=None):
+    if user.role == "administrator":
         projects = Project.query.order_by(Project.name).all()
     else:
-        projects = Project.query.filter_by(owner_id=current_user.id).order_by(Project.name).all()
+        projects = Project.query.filter_by(owner_id=user.id).order_by(Project.name).all()
 
     project_ids = {p.id for p in projects}
 
     selected_project = None
     if project_id:
-        selected_project = next((p for p in projects if p.id == project_id), None)
+        if project_id not in project_ids:
+            abort(403)
+        selected_project = db.session.get(Project, project_id)
+        if not selected_project:
+            abort(404)
 
     sprint_q = Sprint.query.filter(Sprint.project_id.in_(project_ids)).order_by(Sprint.start_date)
     if selected_project:
         sprint_q = sprint_q.filter_by(project_id=selected_project.id)
+    selected_sprint = None
     if sprint_id:
+        selected_sprint = db.session.get(Sprint, sprint_id)
+        if not selected_sprint:
+            abort(404)
+        if selected_sprint.project_id not in project_ids:
+            abort(403)
         sprint_q = sprint_q.filter_by(id=sprint_id)
     sprints = sprint_q.all()
 
@@ -1709,7 +1737,7 @@ def analytics():
         )
         sprint_rows.append({
             "name": s.name,
-            "project_name": s.project.name,
+            "project_name": s.project.name if s.project else "N/A",
             "start_date": str(s.start_date),
             "end_date": str(s.end_date),
             "total_tasks": s_total,
@@ -1718,7 +1746,7 @@ def analytics():
             "completion": s_pct,
             "remaining_effort": s_effort,
         })
-        label = f"{s.project.name[:8]}/{s.name[:10]}"
+        label = f"{s.project.name[:8]}/{s.name[:10]}" if s.project else s.name[:10]
         sprint_labels.append(label)
         sprint_completion.append(s_pct)
         sprint_remaining.append(round(100.0 - s_pct, 1))
@@ -1726,6 +1754,13 @@ def analytics():
         total_hours_allocated += sum(a.assigned_hours for t in s_tasks for a in t.assignments)
 
     avg_completion = sum(sprint_completion) / len(sprint_completion) if sprint_completion else 0.0
+
+    # Calculate Phase C metrics
+    deadline_adherence = calculate_deadline_adherence(tasks)
+    workload_balance = calculate_workload_balance(members, sprints, selected_project)
+    planning_efficiency = calculate_planning_efficiency(tasks)
+    task_health = calculate_task_health(tasks)
+    velocity_trends = calculate_velocity_and_trends(sprints, tasks)
 
     # Priority breakdown
     priority_map = {"critical": 0, "high": 0, "medium": 0, "low": 0}
@@ -1754,7 +1789,7 @@ def analytics():
         allocated = sum(
             a.assigned_hours
             for a in m.assignments
-            if a.task.sprint_id in sprint_ids_set
+            if a.task and a.task.sprint_id in sprint_ids_set
         )
         if m.available_hours > 0 and sprint_ids_set:
             util = round(allocated / m.available_hours * 100, 1)
@@ -1783,13 +1818,133 @@ def analytics():
         "member_labels": member_labels,
         "member_utilization": member_utilization,
         "sprint_rows": sprint_rows,
+        # Phase C metrics
+        "deadline_adherence_rate": deadline_adherence["rate"],
+        "adherent_tasks": deadline_adherence["adherent_count"],
+        "late_tasks": deadline_adherence["late_count"],
+        "unrecorded_deadline_tasks": deadline_adherence["unrecorded_count"],
+        "eligible_deadline_tasks": deadline_adherence["total_eligible"],
+        "workload_balance_rate": workload_balance["rate"],
+        "balanced_members": workload_balance["balanced_count"],
+        "overloaded_members": workload_balance["overloaded_count"],
+        "underutilized_members": workload_balance["underutilized_count"],
+        "total_active_members": workload_balance["total_active"],
+        "planning_efficiency_rate": planning_efficiency["rate"],
+        "total_estimated": planning_efficiency["total_estimated"],
+        "total_actual": planning_efficiency["total_actual"],
+        "variance_hours": planning_efficiency["variance_hours"],
+        "total_tasks": task_health["total"],
+        "completed_tasks": task_health["completed"],
+        "pending_tasks": task_health["pending"],
+        "overdue_tasks": task_health["overdue"],
+        "avg_velocity_tasks": velocity_trends["avg_velocity_tasks"],
+        "avg_velocity_hours": velocity_trends["avg_velocity_hours"],
+        "sprint_trends": velocity_trends["sprint_trends"],
     }
+
+    return {
+        "projects": projects,
+        "filter_sprints": filter_sprints,
+        "selected_project": selected_project,
+        "selected_sprint": selected_sprint,
+        "sprints": sprints,
+        "tasks": tasks,
+        "members": members,
+        "analytics_data": analytics_data,
+        "member_records": workload_balance["member_records"],
+    }
+
+
+@management_bp.route("/analytics")
+@management_required
+def analytics():
+    """Analytics page with sprint burndown, utilization, and Capstone Module 3 KPIs."""
+    project_id = request.args.get("project_id", type=int)
+    sprint_id = request.args.get("sprint_id", type=int)
+
+    dataset = _prepare_analytics_dataset(current_user, project_id=project_id, sprint_id=sprint_id)
 
     return render_template(
         "management/analytics.html",
-        projects=projects,
-        filter_sprints=filter_sprints,
-        selected_project_id=selected_project.id if selected_project else None,
+        projects=dataset["projects"],
+        filter_sprints=dataset["filter_sprints"],
+        selected_project_id=dataset["selected_project"].id if dataset["selected_project"] else None,
         selected_sprint_id=sprint_id,
-        analytics=analytics_data,
+        analytics=dataset["analytics_data"],
+    )
+
+
+@management_bp.route("/analytics/export/csv")
+@management_required
+def export_analytics_csv():
+    """Generates and downloads a CSV performance analytics report."""
+    project_id = request.args.get("project_id", type=int)
+    sprint_id = request.args.get("sprint_id", type=int)
+
+    dataset = _prepare_analytics_dataset(current_user, project_id=project_id, sprint_id=sprint_id)
+
+    csv_content = generate_csv_report(
+        project=dataset["selected_project"],
+        sprint=dataset["selected_sprint"],
+        metrics_summary=dataset["analytics_data"],
+        sprint_rows=dataset["analytics_data"]["sprint_rows"],
+        tasks=dataset["tasks"],
+        member_records=dataset["member_records"],
+    )
+
+    proj_tag = dataset["selected_project"].name.lower().replace(" ", "_") if dataset["selected_project"] else "all_projects"
+    timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+    filename = f"sprintiq_analytics_{proj_tag}_{timestamp}.csv"
+
+    AuditLog.log(
+        action="analytics_exported_csv",
+        entity_type="Report",
+        user=current_user,
+        project_id=dataset["selected_project"].id if dataset["selected_project"] else None,
+        details=f"Exported CSV report (Project: {dataset['selected_project'].name if dataset['selected_project'] else 'All'}, Sprint: {dataset['selected_sprint'].name if dataset['selected_sprint'] else 'All'})",
+        ip_address=get_client_ip(),
+    )
+
+    return Response(
+        csv_content,
+        mimetype="text/csv",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
+
+@management_bp.route("/analytics/export/pdf")
+@management_required
+def export_analytics_pdf():
+    """Generates and downloads a formatted PDF performance analytics report."""
+    project_id = request.args.get("project_id", type=int)
+    sprint_id = request.args.get("sprint_id", type=int)
+
+    dataset = _prepare_analytics_dataset(current_user, project_id=project_id, sprint_id=sprint_id)
+
+    pdf_content = generate_pdf_report(
+        project=dataset["selected_project"],
+        sprint=dataset["selected_sprint"],
+        metrics_summary=dataset["analytics_data"],
+        sprint_rows=dataset["analytics_data"]["sprint_rows"],
+        tasks=dataset["tasks"],
+        member_records=dataset["member_records"],
+    )
+
+    proj_tag = dataset["selected_project"].name.lower().replace(" ", "_") if dataset["selected_project"] else "all_projects"
+    timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+    filename = f"sprintiq_analytics_{proj_tag}_{timestamp}.pdf"
+
+    AuditLog.log(
+        action="analytics_exported_pdf",
+        entity_type="Report",
+        user=current_user,
+        project_id=dataset["selected_project"].id if dataset["selected_project"] else None,
+        details=f"Exported PDF report (Project: {dataset['selected_project'].name if dataset['selected_project'] else 'All'}, Sprint: {dataset['selected_sprint'].name if dataset['selected_sprint'] else 'All'})",
+        ip_address=get_client_ip(),
+    )
+
+    return Response(
+        pdf_content,
+        mimetype="application/pdf",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
     )
