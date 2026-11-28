@@ -12,6 +12,7 @@ from flask import (
     redirect,
     render_template,
     request,
+    session,
     url_for,
 )
 from flask_login import current_user, login_required
@@ -642,6 +643,14 @@ def allocations():
         if selected_sprint is None:
             abort(404)
         check_project_permission(selected_sprint.project)
+        session["allocation_sprint_id"] = sprint_id
+    elif session.get("allocation_sprint_id") is not None:
+        stored_id = session.get("allocation_sprint_id")
+        candidate = db.session.get(Sprint, stored_id)
+        if candidate and can_manage_project(candidate.project):
+            selected_sprint = candidate
+        elif sprints:
+            selected_sprint = sprints[0]
     elif sprints:
         selected_sprint = sprints[0]
 

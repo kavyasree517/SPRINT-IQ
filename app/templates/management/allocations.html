@@ -19,10 +19,10 @@
 </div>
 
 {% if sprints %}
-  <form method="get" class="card allocation-sprint-picker p-3 mb-4">
+  <form method="get" action="{{ url_for('management.allocations') }}" class="card allocation-sprint-picker p-3 mb-4">
     <label class="form-label" for="sprint_id">Sprint</label>
     <div class="d-flex flex-wrap gap-2">
-      <select class="form-select" id="sprint_id" name="sprint_id">
+      <select class="form-select" id="sprint_id" name="sprint_id" onchange="this.form.submit()">
         {% for sprint in sprints %}
           <option value="{{ sprint.id }}" {% if selected_sprint and sprint.id == selected_sprint.id %}selected{% endif %}>
             {{ sprint.project.name }} / {{ sprint.name }}
@@ -34,11 +34,11 @@
   </form>
 
   {% if selected_sprint %}
-    <form method="get" class="allocation-task-picker mb-4">
+    <form method="get" action="{{ url_for('management.allocations') }}" class="allocation-task-picker mb-4">
       <input type="hidden" name="sprint_id" value="{{ selected_sprint.id }}">
       <label class="form-label" for="task_id">Task selection</label>
       <div class="d-flex flex-wrap gap-2">
-        <select class="form-select" id="task_id" name="task_id">
+        <select class="form-select" id="task_id" name="task_id" onchange="this.form.submit()">
           <option value="">All unassigned tasks</option>
           {% for task in task_choices %}
             <option value="{{ task.id }}" {% if selected_task_id == task.id %}selected{% endif %}>
