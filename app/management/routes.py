@@ -1180,10 +1180,10 @@ def edit_backlog_task(task_id):
 
 @management_bp.route("/sprint-planning")
 @management_bp.route("/projects/<int:project_id>/sprint-planning")
-@login_required
+@management_required
 def sprint_planning(project_id=None):
     all_projects = Project.query.order_by(Project.name).all()
-    user_projects = [p for p in all_projects if can_view_project(p)]
+    user_projects = [p for p in all_projects if can_manage_project(p)]
 
     if not user_projects:
         return render_template(
@@ -1202,11 +1202,10 @@ def sprint_planning(project_id=None):
     selected_project = None
     if project_id:
         selected_project = db.session.get(Project, project_id)
-        if not selected_project or not can_view_project(selected_project):
+        if not selected_project or not can_manage_project(selected_project):
             abort(404)
     else:
-        manageable = [p for p in user_projects if can_manage_project(p)]
-        selected_project = manageable[0] if manageable else user_projects[0]
+        selected_project = user_projects[0]
 
     can_manage = can_manage_project(selected_project)
 

@@ -290,3 +290,69 @@ def test_audit_logs_recorded(app, client):
         logs = AuditLog.query.order_by(AuditLog.created_at.desc()).all()
         actions = [log.action for log in logs]
         assert "user_login" in actions
+
+
+# ==============================================================================
+# 5. SPRINT PLANNING RBAC TESTS
+# ==============================================================================
+
+def test_sprint_planning_rbac(app, client):
+    """
+    Verify:
+    1. Team Member cannot access /sprint-planning (403 Forbidden).
+    2. Team Member cannot assign or remove tasks to/from sprints (403 Forbidden).
+    3. PM can access sprint planning for owned project, but gets 404 for unowned project.
+    4. Admin can access sprint planning globally.
+    """
+    from datetime import date, timedelta
+    today = date.today()
+    with app.app_context():
+        proj1 = Project.query.filter_by(name="Project 1 (PM1)").first()
+        proj2 = Project.query.filter_by(name="Project 2 (PM2)").first()
+        sprint1 = Sprint(
+            name="P1 Sprint",
+            project=proj1,
+            start_date=today,
+            end_date=today + timedelta(days=14),
+            status="active",
+        )
+        task1 = Task(title="P1 Task", project=proj1, estimated_hours=4)
+        db.session.add_all([sprint1, task1])
+        db.session.commit()
+        sprint1_id = sprint1.id
+        task1_id = task1.id
+        proj1_id = proj1.id
+        proj2_id = proj2.id
+
+    # 1. Team Member access
+    client.post("/auth/logout")
+    sign_in(client, "dev1@example.com", "DevPass123!")
+    res = client.get("/sprint-planning")
+    assert res.status_code == 403
+    res_proj = client.get(f"/projects/{proj1_id}/sprint-planning")
+    assert res_proj.status_code == 403
+
+    # Team Member direct POST
+    res_assign = client.post(f"/tasks/{task1_id}/assign-sprint", data={"sprint_id": sprint1_id})
+    assert res_assign.status_code == 403
+    res_remove = client.post(f"/tasks/{task1_id}/remove-sprint")
+    assert res_remove.status_code == 403
+
+    # 2. PM access (PM2 accessing Project 1 -> 404)
+    client.post("/auth/logout")
+    sign_in(client, "pm2@example.com", "PmPass123!")
+    res_pm2_unowned = client.get(f"/projects/{proj1_id}/sprint-planning")
+    assert res_pm2_unowned.status_code == 404
+
+    # PM1 accessing Project 1 -> 200
+    client.post("/auth/logout")
+    sign_in(client, "pm1@example.com", "PmPass123!")
+    res_pm1_owned = client.get(f"/projects/{proj1_id}/sprint-planning")
+    assert res_pm1_owned.status_code == 200
+
+    # 3. Admin access -> 200
+    client.post("/auth/logout")
+    sign_in(client, "admin@example.com", "AdminPass123!")
+    assert client.get("/sprint-planning").status_code == 200
+    assert client.get(f"/projects/{proj1_id}/sprint-planning").status_code == 200
+
