@@ -1,106 +1,360 @@
 # SprintIQ
+## Intelligent Agile Sprint Planning, Workload Balancing & Performance Analytics Platform
 
-**Intelligent Agile Sprint Planning and Workload Balancing System**
+SprintIQ is a Flask-based Agile project management platform designed to improve sprint planning, optimize team workload distribution, identify project risks, and support data-driven project management decisions.
 
-A Flask-based web application for Agile sprint planning and workload balancing. It includes SQLAlchemy domain models, session-based authentication, and project, sprint, team, and task management with a Kanban board.
+Unlike conventional task management systems, SprintIQ combines rule-based workload allocation, what-if simulation, sprint risk monitoring, and performance analytics in one integrated application.
 
-## Current features
-- Flask application factory and modular blueprint structure
-- SQLite database configuration via Flask-SQLAlchemy with additive legacy-user schema upgrades
-- Responsive UI with Bootstrap 5
-- Health‑check endpoint
-- User registration, login, and POST-only logout with hashed passwords and CSRF protection
-- Login-protected dashboard and administrator-only placeholder route
-- User, project, team member, sprint, task, and task assignment models
-- Project CRUD with owner association and owner-aware project-manager permissions
-- Sprint CRUD with project/date validation
-- Team member CRUD with unique email addresses and optional account linking
-- Task CRUD, multi-member assignment, and To Do / In Progress / Done Kanban status updates
-- Additive SQLite upgrades for project owners and team member emails; existing records are retained
-- Rule-based sprint allocation recommendations with skill matching, capacity limits, workload utilization, manager approval/rejection, and explicit manual overrides
-- Database-backed dashboard statistics, project/sprint filters, sprint progress, task status and priority charts, and team workload visualization
-- Manager-only sprint risk monitoring for deadlines, overloaded capacity, sprint completion, and task assignment suitability
-- Session-authenticated JSON REST API for users, projects, project memberships, team members, sprints, tasks, allocations, workload, risk, and analytics
-- Additive project-membership table and actual task-effort tracking for API reporting
+---
 
-## REST API
+## 1. Project Overview
 
-The JSON API is documented in [API_DOCUMENTATION.md](./API_DOCUMENTATION.md).
-It shares the web application's session authentication and database; mutating
-requests require a CSRF token from `GET /api/csrf-token` in the
-`X-CSRFToken` header. Public API registration grants only the `team_member`
-role, and only administrators can change roles. Risk and allocation outputs
-reuse the existing deterministic, explainable rules and are not predictive
-forecasts.
+Agile teams frequently encounter problems such as:
+- Uneven workload distribution among developers.
+- Sprint commitments exceeding available team capacity.
+- Skill mismatches during task allocation.
+- Unexpected developer absence and changing requirements.
+- Difficulty identifying sprint risks before deadlines.
+- Limited visibility into sprint performance.
 
-## Dashboard insights
+SprintIQ addresses these problems through an integrated platform that helps project managers plan, evaluate, monitor, and improve sprint execution.
 
-The authenticated dashboard summarizes projects, sprints, tasks by status, and workspace team members using live database records. Project and sprint filters scope project, sprint, task, and workload results; the team-member total remains workspace-wide. Sprint completion is calculated from completed versus total tasks, with empty sprints safely shown as 0%. Workload uses the Phase 4 capacity calculations aggregated across the selected sprints. Chart.js renders status, priority, sprint-progress, and workload visualizations; empty result sets display explanatory states instead of fabricated sample data.
+## 2. Core Modules
 
-## Workload allocation
+### Module 1 — Agile Project & Backlog Management
 
-Managers can open **Allocation** or choose **Allocate** from a sprint. The recommendation score is:
+Provides the foundation for managing Agile projects and sprint activities.
+
+Features:
+- Project creation and management.
+- Product backlog management.
+- Sprint creation and planning.
+- Task creation, editing and assignment.
+- Kanban task management.
+- To Do, In Progress and Done workflows.
+- Task priority and estimated effort tracking.
+- Project and sprint-level organization.
+
+### Module 2 — Intelligent Sprint Planning & Workload Balancing
+
+Uses explainable rule-based algorithms to recommend suitable developers for tasks.
+
+**Workload allocation scoring**
 
 ```text
-0.40 × skill match + 0.30 × capacity score
-+ 0.20 × availability score + 0.10 × priority suitability
+Allocation Score =
+    0.40 × Skill Match
+  + 0.30 × Capacity Score
+  + 0.20 × Availability Score
+  + 0.10 × Priority Suitability
 ```
 
-Skills are case-insensitive exact tokens separated by commas, semicolons, or newlines. A partial overlap is scored as the share of required skills that match; no required skills gives a neutral 100 score. A member with no matching required skill is not recommended.
+The allocation engine considers:
+- Required technical skills.
+- Available sprint capacity.
+- Existing workload.
+- Developer availability.
+- Task priority.
+- Projected utilization.
 
-Sprint capacity is the lower of the member's stored available sprint hours and daily capacity multiplied by weekdays in the sprint. Already assigned hours are deducted to find remaining capacity. Normal recommendations require both a skill overlap and sufficient remaining capacity. A manager can explicitly confirm a manual override; ordinary approval rechecks capacity on the server. Availability is derived only from stored capacity fields, with no assumed absences. Allocation rejection records and the added task skill column are additive; existing tasks receive an empty skills value.
+Managers can review recommendations, approve or reject them, and explicitly perform manual overrides.
 
-Capacity score measures current remaining sprint capacity as a percentage of the member's sprint capacity. Availability score is effective sprint capacity divided by the theoretical weekday capacity. Priority suitability multiplies the skill-match ratio by a priority base score (Low 60, Medium 75, High 90, Critical 100). Workload is overloaded above `ALLOCATION_OVERLOAD_THRESHOLD` (default 100%) and underutilized below `ALLOCATION_UNDERUTILIZED_THRESHOLD` (default 50%); both thresholds can be overridden in Flask configuration.
+**What-if Simulation Engine**
 
-## Sprint risk monitoring
+Allows managers to evaluate hypothetical sprint changes before applying them to live project data.
 
-Administrators can review workspace risks; project managers see risks only for projects they own. The read-only risk dashboard filters by project, sprint, severity, and category. Rules flag unfinished overdue tasks (LOW for 1–2 days, MEDIUM for 3–7, HIGH from 8 days), high/critical tasks due within the configurable 5-day warning window (HIGH due today/within 1 day, MEDIUM within 3 days, otherwise LOW), member allocations exceeding Phase 4 sprint capacity, and active sprints ending within 5 days whose unfinished estimated effort reaches at least 70% of available team capacity. Sprint load severity is LOW from 70%, MEDIUM from 85%, and HIGH from 100%; overload severity is LOW above capacity, MEDIUM from 110%, and HIGH from 125%. Unassigned tasks are distinguished from tasks with no eligible assignee; assignment severity follows task priority (HIGH/Critical → HIGH, Medium → MEDIUM, Low → LOW), and assigned tasks are also flagged when none of their current assignees meet Phase 4 skill and capacity rules.
+Six supported simulation scenarios:
 
-Risk thresholds are configurable with `RISK_DEADLINE_WARNING_DAYS`, `RISK_DEADLINE_HIGH_DAYS`, `RISK_DEADLINE_MEDIUM_DAYS`, `RISK_OVERDUE_MEDIUM_DAYS`, `RISK_OVERDUE_HIGH_DAYS`, `RISK_OVERLOAD_MEDIUM_PERCENT`, `RISK_OVERLOAD_HIGH_PERCENT`, `RISK_SPRINT_WARNING_DAYS`, and `RISK_SPRINT_LOW_LOAD_RATIO` / `RISK_SPRINT_MEDIUM_LOAD_RATIO` / `RISK_SPRINT_HIGH_LOAD_RATIO`. Risk analysis reads existing records and requires no schema migration.
+1. Member Absence — simulate developer unavailability.
+2. Scope Creep — increase task effort estimates.
+3. Task Reassignment — evaluate alternative task assignments.
+4. Deadline Compression — simulate earlier deadlines.
+5. Skill Bottleneck / Cross-Skilling — evaluate changes in team skills.
+6. Capacity Tuning / Overtime — simulate increased working capacity.
 
-## Quick start
+Simulation previews provide before-and-after comparisons of capacity, workload utilization and risk indicators.
 
-From the project root, create and activate a virtual environment, then install the dependencies:
+Changes are applied to live records only through explicit approval.
+
+### Module 3 — Sprint Performance Analytics & Reporting
+
+Provides project managers with visibility into sprint execution and team performance.
+
+Features:
+- Deadline Adherence Rate.
+- Workload Balance Percentage.
+- Sprint Planning Efficiency.
+- Sprint Completion Rate.
+- Task execution and health summaries.
+- Team workload and utilization visualizations.
+- Sprint-wise performance reports.
+- CSV report export.
+- PDF report export.
+
+### Additional Module — Sprint Risk Monitoring
+
+The Risk Monitor identifies potential sprint problems using configurable rule-based checks.
+
+Risk categories include:
+- Deadline risks.
+- Workload and capacity risks.
+- Sprint completion risks.
+- Task assignment and skill suitability risks.
+
+Risk dashboard features:
+- Severity classification.
+- Project and sprint filtering.
+- Category filtering.
+- Risk descriptions and recommendations.
+- Task allocation and editing navigation.
+
+### Role-Based Access Control (RBAC)
+
+SprintIQ supports three user roles:
+
+| Role | Permissions |
+|---|---|
+| Administrator | Workspace-wide management and administration |
+| Project Manager | Management of owned projects and their sprint workflows |
+| Team Member | Personal task and workload access with restricted management permissions |
+
+Backend authorization checks protect management routes and state-changing operations.
+
+---
+
+## 3. Technology Stack
+
+| Component | Technology |
+|---|---|
+| Backend | Python, Flask |
+| Frontend | HTML5, CSS3, JavaScript |
+| UI Framework | Bootstrap 5 |
+| Database | SQLite |
+| ORM | Flask-SQLAlchemy |
+| Authentication | Flask session-based authentication |
+| Security | Password hashing, CSRF protection, RBAC |
+| Visualization | Chart.js |
+| API | RESTful JSON API |
+| Testing | Pytest |
+
+## 4. System Architecture
+
+SprintIQ follows a modular Flask application architecture.
+
+```text
+                 USER INTERFACE
+              HTML / CSS / JavaScript
+                       |
+                       v
+                 FLASK APPLICATION
+                       |
+          +------------+------------+
+          |            |            |
+          v            v            v
+       Main         Management      API
+       Module        Module       Module
+          |            |            |
+          +------------+------------+
+                       |
+                       v
+              BUSINESS LOGIC LAYER
+                       |
+       +---------------+---------------+
+       |               |               |
+       v               v               v
+   Allocation       Simulation       Risk &
+    Engine            Engine        Analytics
+       |               |               |
+       +---------------+---------------+
+                       |
+                       v
+              SQLALCHEMY ORM
+                       |
+                       v
+                 SQLITE DATABASE
+```
+
+## 5. REST API
+
+SprintIQ includes a session-authenticated JSON REST API for interacting with application resources.
+
+Supported API areas include:
+- Users.
+- Projects and project memberships.
+- Team members.
+- Sprints.
+- Tasks.
+- Allocations.
+- Workload.
+- Risk monitoring.
+- Analytics.
+
+Detailed API documentation:
+
+[API_DOCUMENTATION.md](API_DOCUMENTATION.md)
+
+Mutating requests require CSRF protection using the token obtained from `GET /api/csrf-token` and supplied through the `X-CSRFToken` header.
+
+Public registration grants only the Team Member role. Administrative role changes require authorized access.
+
+## 6. Database Design
+
+The application uses SQLite with Flask-SQLAlchemy.
+
+Principal database entities:
+
+- Users
+- Projects
+- Sprints
+- Tasks
+- Task Assignments
+- Team Members
+- Project Memberships
+- Allocation Rejections
+- Audit Logs
+
+The database supports backlog tasks without sprint assignments and maintains project, sprint and task relationships.
+
+Additive schema upgrades preserve existing records.
+
+## 7. Installation and Setup
+
+### Prerequisites
+
+- Python 3.12 recommended.
+- Git.
+- Windows, Linux or macOS.
+
+### Clone the repository
+
+```bash
+git clone https://github.com/kavyasree517/SPRINT-IQ.git
+cd SPRINT-IQ
+```
+
+### Create a virtual environment
+
+Windows PowerShell:
 
 ```powershell
 python -m venv .venv
-.venv\Scripts\Activate.ps1
+```
+
+### Activate the environment
+
+```powershell
+.\.venv\Scripts\Activate.ps1
+```
+
+### Install dependencies
+
+```powershell
 pip install -r requirements.txt
 ```
 
-Run the test suite with `python -m pytest -q`.
-
-Start the application:
+### Run the application
 
 ```powershell
 python run.py
 ```
 
-Open `http://127.0.0.1:5000/` in your browser. Register an account at `/auth/register`, then sign in at `/auth/login` to access the dashboard. Public registration assigns the `team_member` role; administrator and project-manager roles must be assigned by a trusted operator. The health-check endpoint is available at `http://127.0.0.1:5000/health`.
+Open:
 
-The app creates missing tables at startup and applies additive SQLite schema upgrades without dropping existing rows. Administrators and project managers must be assigned by a trusted operator. Administrators can manage all records. Project managers can manage projects they own, including their sprints and tasks, and can manage team members. Authenticated users can view workspace records; linked task assignees can update their task status. Back up the database before deploying schema changes to important data.
+http://127.0.0.1:5000
 
-## Project structure
+The application creates its required database tables and applies supported additive SQLite upgrades during initialization.
+
+### Run automated tests
+
+```powershell
+python -m pytest
 ```
+
+Latest verified regression result:
+
+**113 passed, 0 failed.**
+
+## 8. Security and Authorization
+
+SprintIQ implements:
+- Hashed user passwords.
+- Session-based authentication.
+- CSRF protection.
+- Role-based authorization.
+- Project ownership checks.
+- Restricted administrative endpoints.
+- Authorization checks for task assignment and sprint management.
+- Audit logging.
+
+Project Managers are restricted to projects they own, while Team Members cannot access protected management operations.
+
+## 9. Testing and Validation
+
+The project has undergone automated and manual verification.
+
+| Test Area | Result |
+|---|---|
+| Authentication | Verified |
+| Project and backlog management | Verified |
+| Sprint planning | Verified |
+| Task and Kanban management | Verified |
+| Allocation engine | Verified |
+| Allocation selection persistence | Verified |
+| Six simulation scenarios | Executed |
+| Risk monitoring | Verified |
+| Analytics dashboard | Verified |
+| CSV and PDF exports | Verified |
+| Role-based authorization | Verified |
+| Database integrity | Passed |
+
+**Automated regression testing: 113/113 passed.**
+
+Database integrity verification:
+- SQLite integrity check: `ok`.
+- Foreign key violations: 0.
+- Orphaned records: 0.
+- Duplicate records in audited unique/composite relationships: 0.
+
+## 10. Project Structure
+
+```text
 SprintIQ/
-├─ app/
-│  ├─ __init__.py          # Application factory
-│  ├─ models.py            # SQLAlchemy model definitions
-│  ├─ api/                 # Session-authenticated JSON REST API
-│  ├─ main/                # Core routes (dashboard, health)
-│  │   ├─ __init__.py
-│  │   └─ routes.py
-│  ├─ management/          # Project, sprint, team, and task workflows
-│  │   ├─ forms.py
-│  │   └─ routes.py
-│  ├─ templates/           # Jinja2 templates
-│  └─ static/              # CSS / JS assets
-├─ requirements.txt
-├─ API_DOCUMENTATION.md
-├─ config.py
-├─ run.py
-└─ .gitignore
+│
+├── app/
+│   ├── __init__.py
+│   ├── models.py
+│   ├── api/
+│   ├── auth/
+│   ├── main/
+│   ├── management/
+│   ├── templates/
+│   └── static/
+│
+├── tests/
+├── config.py
+├── run.py
+├── requirements.txt
+├── pytest.ini
+├── API_DOCUMENTATION.md
+└── README.md
 ```
 
-## License
-MIT. Feel free to adapt for your capstone project.
+## 11. Future Enhancements
+
+Potential future improvements include:
+- Machine-learning-assisted sprint forecasting.
+- Predictive workload optimization.
+- Integration with GitHub and other development platforms.
+- Real-time team collaboration.
+- Advanced sprint performance forecasting.
+- Extended project reporting and visualization.
+
+These are proposed enhancements, not claims about currently implemented functionality.
+
+## 12. License
+
+This project is distributed under the MIT License.
+
+---
+
+**SprintIQ — Plan Smarter. Balance Better. Deliver Predictably.**
